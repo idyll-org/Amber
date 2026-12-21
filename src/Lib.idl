@@ -1,0 +1,23 @@
+-- Amber: snapshot testing. A test asserts that a value matches the snapshot
+-- stored for it, and a changed value is stored as a new snapshot to review.
+-- A port of Rust's `insta` crate, version 1.48.0: its `.snap` files, its
+-- `INSTA_*` settings and its diffs.
+--
+--   use Amber (assertSnapshot)
+--
+--   @test
+--   rendersTheReport : () -> () ! Eff
+--   rendersTheReport u = assertSnapshot "report" (render report)
+--
+-- The first run stores `snapshots/report.snap.new`; accept it by renaming it
+-- to `report.snap` (or `acceptPending "snapshots"`), or run the tests with
+-- `INSTA_UPDATE=always`.
+
+@pub
+use Amber.YamlDoc.*
+@pub
+use Amber.Snapshot.*
+@pub
+use Amber.Output.*
+@pub
+use Amber.Runtime.*

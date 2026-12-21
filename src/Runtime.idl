@@ -1,0 +1,699 @@
+-- Asserting a snapshot: find the old one, compare, report, and store the new
+-- one as the environment says. The crate's `src/runtime.rs` and `src/env.rs`.
+--
+-- Rust gives insta the test's name, file and line; Idyll does not, so a
+-- snapshot is named by the caller and placed by `Settings`.
+--
+-- Copyright Armin Ronacher and the insta contributors, and the Idyll port's
+-- authors. Licensed under Apache-2.0: see LICENSE and COPYRIGHT.
+
+use Std.Collections.Vector as V
+use Std.Collections.Vector (Vector)
+use Std.String as S
+use Std.Tuple (fst, snd)
+use Std.Bool (not)
+use Amber.YamlDoc.*
+use Amber.Snapshot.*
+use Amber.Output (printer, printedText, withLine, withSnapshotFile, withTitle, withShowInfo, withShowDiff, withColors, withWidth, withSourceExists)
+
+-- --- configuration -------------------------------------------------------------------------
+
+-- `INSTA_UPDATE`: when to write a changed snapshot.
+@pub
+@derive(PartialEq, Debug)
+data SnapshotUpdate = Always | Auto | Unseen | New | No | Force
+
+-- `INSTA_OUTPUT`: how much to print about a failure (`diff`, `summary`,
+-- `minimal` or `none`, which is `Quiet`).
+@pub
+@derive(PartialEq, Debug)
+data OutputBehavior = Diff | Summary | Minimal | Quiet
+
+-- The run's settings, from the environment and the workspace's `insta.yaml`:
+-- read with `forcePass`, `requireFullMatch`, `outputBehavior` and
+-- `snapshotUpdate`.
+@pub
+record ToolConfig = {
+  cfgForcePass : Bool,
+  cfgFullMatch : Bool,
+  cfgOutput : OutputBehavior,
+  cfgUpdate : SnapshotUpdate
+  }
+
+@pub
+forcePass : ToolConfig -> Bool
+forcePass c = ToolConfig.cfgForcePass c
+
+@pub
+requireFullMatch : ToolConfig -> Bool
+requireFullMatch c = ToolConfig.cfgFullMatch c
+
+@pub
+outputBehavior : ToolConfig -> OutputBehavior
+outputBehavior c = ToolConfig.cfgOutput c
+
+@pub
+snapshotUpdate : ToolConfig -> SnapshotUpdate
+snapshotUpdate c = ToolConfig.cfgUpdate c
+
+resolveStep : Maybe Yaml -> String -> Maybe Yaml
+resolveStep acc key =
+  case acc of
+    Just node -> lookup key node
+    Nothing -> Nothing
+
+resolve : Vector String -> Yaml -> Maybe Yaml
+resolve path y = V.foldl resolveStep (Just y) path
+
+maybeBool : Maybe Yaml -> Bool
+maybeBool m =
+  case m of
+    Just y ->
+      case asBool y of
+        Just b -> b
+        Nothing -> False
+    Nothing -> False
+
+envFlag : String -> Yaml -> Vector String -> Result String Bool ! Process
+envFlag name config path =
+  case getEnv name of
+    Nothing -> Ok (maybeBool (resolve path config))
+    Just v ->
+      if v == ""
+        then Ok (maybeBool (resolve path config))
+        else if v == "0"
+          then Ok False
+          else if v == "1" then Ok True else Err "invalid value for env var '${name}'"
+
+-- The variable's value, unless it is unset or empty.
+envValue : String -> Maybe String ! Process
+envValue name =
+  case getEnv name of
+    Just v -> if v == "" then Nothing else Just v
+    Nothing -> Nothing
+
+envText : String -> Yaml -> Vector String -> String -> String ! Process
+envText name config path fallback =
+  let
+    fromConfig =
+      case resolve path config of
+        Just y ->
+          case asString y of
+            Just s -> s
+            Nothing -> fallback
+        Nothing -> fallback
+  in case envValue name of
+    Nothing -> fromConfig
+    Just v -> v
+
+path2 : String -> String -> Vector String
+path2 a b = V.pushBack (V.singleton a) b
+
+readConfig : String -> Maybe String -> Yaml ! {Fs, Process}
+readConfig workspace found =
+  case found of
+    Just f ->
+      case readToString (onDisk (joinPath workspace f)) of
+        Ok text ->
+          case parseYaml text of
+            Just y -> y
+            Nothing -> Yaml.Hash V.empty
+        Err _ -> Yaml.Hash V.empty
+    Nothing -> Yaml.Hash V.empty
+
+@terminating
+firstExisting : String -> List String -> Maybe String ! {Fs, Process}
+firstExisting workspace candidates =
+  case candidates of
+    Nil -> Nothing
+    f :: rest ->
+      if exists (onDisk (joinPath workspace f)) then Just f else firstExisting workspace rest
+
+isEnvOne : String -> Bool ! Process
+isEnvOne name =
+  case getEnv name of
+    Just v -> v == "1"
+    Nothing -> False
+
+configUpdateText : Yaml -> String
+configUpdateText config =
+  case resolve (path2 "behavior" "update") config of
+    Just y ->
+      case asString y of
+        Just s -> s
+        Nothing -> "auto"
+    Nothing ->
+      case resolve (path2 "behavior" "force_update") config of
+        Just y -> if y == Yaml.Boolean True then "force" else "auto"
+        Nothing -> "auto"
+
+parseOutput : String -> Result String OutputBehavior
+parseOutput t =
+  if t == "diff"
+    then Ok OutputBehavior.Diff
+    else if t == "summary"
+      then Ok OutputBehavior.Summary
+      else if t == "minimal"
+        then Ok OutputBehavior.Minimal
+        else if t == "none"
+          then Ok OutputBehavior.Quiet
+          else Err "invalid value for env var 'INSTA_OUTPUT'"
+
+parseUpdate : String -> Result String SnapshotUpdate
+parseUpdate t =
+  if t == "auto"
+    then Ok SnapshotUpdate.Auto
+    else if t == "always" or t == "1"
+      then Ok SnapshotUpdate.Always
+      else if t == "new"
+        then Ok SnapshotUpdate.New
+        else if t == "unseen"
+          then Ok SnapshotUpdate.Unseen
+          else if t == "no"
+            then Ok SnapshotUpdate.No
+            else if t == "force"
+              then Ok SnapshotUpdate.Force
+              else Err "invalid value for env var 'INSTA_UPDATE'"
+
+-- The configuration for `workspace`: `.config/insta.yaml`, `insta.yaml` or
+-- `.insta.yaml`, whichever comes first, with the environment over it.
+@pub
+toolConfig : String -> Result String ToolConfig ! {Fs, Process}
+toolConfig workspace =
+  let
+    config =
+      readConfig workspace (firstExisting workspace #[
+        ".config/insta.yaml",
+        "insta.yaml",
+        ".insta.yaml"
+      ])
+    forceUpdate = isEnvOne "INSTA_FORCE_UPDATE" or isEnvOne "INSTA_FORCE_UPDATE_SNAPSHOTS"
+    updateText =
+      if forceUpdate
+        then "force"
+        else case envValue "INSTA_UPDATE" of
+          Nothing -> configUpdateText config
+          Just v -> v
+    output = parseOutput (envText "INSTA_OUTPUT" config (path2 "behavior" "output") "diff")
+    update = parseUpdate updateText
+    fullMatch = envFlag "INSTA_REQUIRE_FULL_MATCH" config (path2 "behavior" "require_full_match")
+    force = envFlag "INSTA_FORCE_PASS" config (path2 "behavior" "force_pass")
+  in case fullMatch of
+    Err e -> Err e
+    Ok full ->
+      case force of
+        Err e -> Err e
+        Ok fp ->
+          case output of
+            Err e -> Err e
+            Ok o ->
+              case update of
+                Err e -> Err e
+                Ok u ->
+                  Ok (ToolConfig { cfgForcePass = fp, cfgFullMatch = full, cfgOutput = o, cfgUpdate = u })
+
+-- Whether this looks like a CI run: `CI` set to anything but `false`, `0` or
+-- nothing, or `TF_BUILD` set.
+@pub
+isCi : () -> Bool ! Process
+isCi u =
+  case getEnv "CI" of
+    Just v -> not (v == "false" or v == "0" or v == "")
+    Nothing ->
+      case getEnv "TF_BUILD" of
+        Just _ -> True
+        Nothing -> False
+
+@derive(PartialEq, Debug)
+data UpdateBehavior = InPlace | NewFile | NoUpdate
+
+updateBehavior : ToolConfig -> Bool -> UpdateBehavior ! Process
+updateBehavior c unseen =
+  case ToolConfig.cfgUpdate c of
+    SnapshotUpdate.Always -> UpdateBehavior.InPlace
+    SnapshotUpdate.Auto -> if isCi () then UpdateBehavior.NoUpdate else UpdateBehavior.NewFile
+    SnapshotUpdate.Unseen -> if unseen then UpdateBehavior.NewFile else UpdateBehavior.InPlace
+    SnapshotUpdate.New -> UpdateBehavior.NewFile
+    SnapshotUpdate.No -> UpdateBehavior.NoUpdate
+    SnapshotUpdate.Force -> UpdateBehavior.InPlace
+
+-- --- settings ------------------------------------------------------------------------------
+
+-- Where snapshots go, and what they record. Start from `settings ()` and
+-- change it with the `with...` setters below:
+--
+-- - `workspace`: the directory paths are relative to: `.` unless
+--   `INSTA_WORKSPACE_ROOT` says otherwise;
+-- - `sourceFile`: the test's file, relative to the workspace. Its directory
+--   holds the snapshots, and it is recorded as the snapshot's source;
+-- - `snapshotPath`: the snapshots' directory, under the test file's;
+-- - `modulePath`: a module name to begin each file name with, as
+--   `module__name.snap`;
+-- - `snapshotSuffix`: added to each snapshot's name, as `name@suffix`;
+-- - `line`: the assertion's line, if the caller knows it;
+-- - `reviewHint`: what to say when a new snapshot was stored, and `stopHint`
+--   what to say when an assertion fails.
+@pub
+record Settings = {
+  workspace : String,
+  sourceFile : Maybe String,
+  snapshotPath : String,
+  modulePath : Maybe String,
+  snapshotSuffix : Maybe String,
+  sDescription : Maybe String,
+  sInfo : Maybe Yaml,
+  omitExpression : Bool,
+  sInputFile : Maybe String,
+  sLine : Maybe Int,
+  colors : Bool,
+  width : Int,
+  reviewHint : String,
+  stopHint : String
+  }
+
+colorsForced : () -> Bool ! Process
+colorsForced u =
+  case getEnv "CLICOLOR_FORCE" of
+    Just v -> v != "0"
+    Nothing -> False
+
+-- The defaults.
+@pub
+settings : () -> Settings ! Process
+settings u =
+  Settings {
+    workspace = (case getEnv "INSTA_WORKSPACE_ROOT" of
+      Just root -> root
+      Nothing -> "."),
+    sourceFile = Nothing,
+    snapshotPath = "snapshots",
+    modulePath = Nothing,
+    snapshotSuffix = Nothing,
+    sDescription = Nothing,
+    sInfo = Nothing,
+    omitExpression = False,
+    sInputFile = Nothing,
+    sLine = Nothing,
+    colors = colorsForced (),
+    width = 80,
+    reviewHint = "To update snapshots, accept the .snap.new files, or run the tests with INSTA_UPDATE=always",
+    stopHint = "Stopped on the first failure."
+    }
+
+@pub
+withWorkspace : String -> Settings -> Settings
+withWorkspace v s = { s | workspace = v }
+
+@pub
+withSourceFile : Maybe String -> Settings -> Settings
+withSourceFile v s = { s | sourceFile = v }
+
+@pub
+withSnapshotPath : String -> Settings -> Settings
+withSnapshotPath v s = { s | snapshotPath = v }
+
+@pub
+withModulePath : Maybe String -> Settings -> Settings
+withModulePath v s = { s | modulePath = v }
+
+@pub
+withSnapshotSuffix : Maybe String -> Settings -> Settings
+withSnapshotSuffix v s = { s | snapshotSuffix = v }
+
+@pub
+withDescription : Maybe String -> Settings -> Settings
+withDescription v s = { s | sDescription = v }
+
+@pub
+withInfo : Maybe Yaml -> Settings -> Settings
+withInfo v s = { s | sInfo = v }
+
+@pub
+withOmitExpression : Bool -> Settings -> Settings
+withOmitExpression v s = { s | omitExpression = v }
+
+@pub
+withInputFile : Maybe String -> Settings -> Settings
+withInputFile v s = { s | sInputFile = v }
+
+@pub
+withAssertionLine : Maybe Int -> Settings -> Settings
+withAssertionLine v s = { s | sLine = v }
+
+@pub
+withSettingsColors : Bool -> Settings -> Settings
+withSettingsColors v s = { s | colors = v }
+
+@pub
+withSettingsWidth : Int -> Settings -> Settings
+withSettingsWidth v s = { s | width = v }
+
+@pub
+withReviewHint : String -> Settings -> Settings
+withReviewHint v s = { s | reviewHint = v }
+
+@pub
+withStopHint : String -> Settings -> Settings
+withStopHint v s = { s | stopHint = v }
+
+-- Where `path` is on disk. A program runs in a temporary directory, so a
+-- relative path (the default workspace `.` among them) is taken from `$PWD`,
+-- the directory the program or `idyll test` was started in, as it was in the
+-- working directory the original ran in. Messages keep the path as given.
+@pub
+onDisk : String -> String ! Process
+onDisk path =
+  if S.startsWith "/" path
+    then path
+    else case getEnv "PWD" of
+      Just dir ->
+        if path == "" or path == "."
+          then dir
+          else if S.startsWith "./" path then dir ++ S.drop path 1 else dir ++ "/" ++ path
+      Nothing -> path
+
+joinPath : String -> String -> String
+joinPath base rest =
+  if base == "" or base == "." or S.startsWith "/" rest
+    then rest
+    else if S.endsWith "/" base then base ++ rest else base ++ "/" ++ rest
+
+parentOf : String -> String
+parentOf path =
+  case lastIndexOf "/" path of
+    Just at -> S.take path at
+    Nothing -> ""
+
+replaceAll : String -> String -> String -> String
+replaceAll from to text = S.join to (S.split from text)
+
+-- The name a snapshot is stored under: `name`, with the suffix.
+@pub
+snapshotName : Settings -> String -> String
+snapshotName s name =
+  case Settings.snapshotSuffix s of
+    Just suffix -> "${name}@${suffix}"
+    Nothing -> name
+
+-- The `.snap` file for the snapshot `name`, relative to the working
+-- directory.
+@pub
+snapshotFile : Settings -> String -> String
+snapshotFile s name =
+  let
+    dir =
+      case Settings.sourceFile s of
+        Just f -> joinPath (joinPath (Settings.workspace s) (parentOf f)) (Settings.snapshotPath s)
+        Nothing -> joinPath (Settings.workspace s) (Settings.snapshotPath s)
+    prefix =
+      case Settings.modulePath s of
+        Just m -> replaceAll "::" "__" m ++ "__"
+        Nothing -> ""
+    fileName = prefix ++ replaceAll "\\" "__" (replaceAll "/" "__" (snapshotName s name)) ++ ".snap"
+  in joinPath dir fileName
+
+-- `INSTA_PENDING_DIR`, if set, holds new snapshots in place of the snapshot
+-- directories, at the same paths under it.
+pendingPath : String -> String -> String ! Process
+pendingPath workspace path =
+  case getEnv "INSTA_PENDING_DIR" of
+    Just dir ->
+      if dir == ""
+        then path
+        else let
+          relative = if workspace == "." then path else S.drop path (stringByteLength workspace + 1)
+        in joinPath dir relative
+    Nothing -> path
+
+newPath : String -> String
+newPath path = if S.endsWith ".snap" path then path ++ ".new" else path ++ ".snap.new"
+
+-- --- asserting -----------------------------------------------------------------------------
+
+say : ToolConfig -> String -> () ! Console
+say c line = if ToolConfig.cfgOutput c == OutputBehavior.Quiet then () else putStr (line ++ "\n")
+
+styled : Settings -> String -> String -> String
+styled s code text = if Settings.colors s then "\x1B[${code}m${text}\x1B[0m" else text
+
+writeSnapshot : String -> String -> Result String () ! {Fs, Process}
+writeSnapshot path text =
+  let made = createDirAll (onDisk (parentOf path)) in writeString (onDisk path) text
+
+literalBlocks : () -> Bool ! Process
+literalBlocks u = isEnvOne "INSTA_YAML_BLOCK_STYLE"
+
+-- Writes `new` as the environment says, and says which it did.
+update
+   : Settings
+  -> ToolConfig
+  -> Maybe String
+  -> Snapshot
+  -> UpdateBehavior ! {Fs, Process, Console}
+update s c file n =
+  let
+    unseen =
+      case file of
+        Just f -> exists (onDisk f)
+        Nothing -> False
+    wanted = updateBehavior c unseen
+    behavior =
+      case file of
+        Nothing -> if wanted == UpdateBehavior.InPlace then UpdateBehavior.NewFile else wanted
+        Just _ -> wanted
+    shown = "36m\x1B[4"
+  in case file of
+    Just f ->
+      if behavior == UpdateBehavior.InPlace
+        then let
+          w = writeSnapshot f (serialize (literalBlocks ()) n (forPersistence (snapshotMetadata n)))
+          said = say c ("${styled s "32" "updated snapshot"} ${styled s shown f}")
+        in behavior
+        else if behavior == UpdateBehavior.NewFile
+          then let
+            target = newPath (pendingPath (Settings.workspace s) f)
+            w = writeSnapshot target (serialize (literalBlocks ()) n (snapshotMetadata n))
+            said = say c ("${styled s "32" "stored new snapshot"} ${styled s shown target}")
+          in behavior
+          else behavior
+    Nothing ->
+      if behavior == UpdateBehavior.NewFile
+        then let
+          said = say c ("New inline value: " ++ idyllLiteral (contentsText (snapshotContents n)))
+        in behavior
+        else behavior
+
+@terminating
+hexFrom : Int -> String -> String
+hexFrom m acc =
+  if m == 0
+    then acc
+    else hexFrom (m / 16) (stringSlice "0123456789ABCDEF" (m % 16) (m % 16 + 1) ++ acc)
+
+-- `n` as 8 hex digits.
+hex8 : Int -> String
+hex8 n = let h = hexFrom n "" in S.repeat "0" (8 - stringByteLength h) ++ h
+
+literalChar : Char -> String
+literalChar c =
+  let
+    cp = charCode c
+  in if cp == 34
+    then "\\\""
+    else if cp == 92
+      then "\\\\"
+      else if cp == 36
+        then "\\$"
+        else if cp == 10
+          then "\\n"
+          else if cp == 13
+            then "\\r"
+            else if cp == 9
+              then "\\t"
+              else if cp < 32 or cp == 127 then "\\U${hex8 cp}" else charText c
+
+-- `text` as an Idyll string literal, for pasting into a test.
+@pub
+idyllLiteral : String -> String
+idyllLiteral text =
+  "\"" ++ S.concatAll (V.toList (V.map literalChar (V.fromArray (stringToChars text)))) ++ "\""
+
+report
+   : Settings
+  -> ToolConfig
+  -> Maybe Snapshot
+  -> Snapshot
+  -> Maybe String
+  -> () ! {Fs, Process, Console}
+report s c old n file =
+  let
+    sourceExists =
+      case metaSource (snapshotMetadata n) of
+        Just src -> exists (onDisk (joinPath (Settings.workspace s) src))
+        Nothing -> False
+    p =
+      withSourceExists sourceExists (withWidth (Settings.width s) (withColors (Settings.colors s) (withShowInfo True (withTitle (Just "Snapshot Summary") (withSnapshotFile file (withLine (Settings.sLine s) (printer (Settings.workspace s) old n)))))))
+  in case ToolConfig.cfgOutput c of
+    OutputBehavior.Summary -> putStr (printedText p)
+    OutputBehavior.Diff -> putStr (printedText (withShowDiff True p))
+    _ -> ()
+
+hint : Settings -> String -> String
+hint s text = if Settings.colors s then "\x1B[2m${text}\x1B[0m" else text
+
+finish : Settings -> ToolConfig -> Maybe String -> UpdateBehavior -> () ! {Console, Test}
+finish s c name behavior =
+  let
+    quiet = ToolConfig.cfgOutput c == OutputBehavior.Quiet
+    reviewed =
+      if behavior == UpdateBehavior.NewFile and not quiet
+        then putStr (hint s (Settings.reviewHint s) ++ "\n")
+        else ()
+  in if behavior != UpdateBehavior.InPlace and not (ToolConfig.cfgForcePass c)
+    then let
+      stopped = if not quiet then putStr (hint s (Settings.stopHint s) ++ "\n") else ()
+      label =
+        case name of
+          Just n -> n
+          Nothing -> "unnamed snapshot"
+      at =
+        case Settings.sLine s of
+          Just l -> " in line ${l}"
+          Nothing -> ""
+    in fail "snapshot assertion for '${label}' failed${at}"
+    else ()
+
+metadataFor : Settings -> Maybe String -> MetaData
+metadataFor s expression =
+  metaData (Settings.sourceFile s) (Settings.sLine s) (Settings.sDescription s) (if Settings.omitExpression s
+    then Nothing
+    else expression) (Settings.sInfo s) (Settings.sInputFile s)
+
+moduleOf : Settings -> String
+moduleOf s =
+  case Settings.modulePath s of
+    Just m -> replaceAll "::" "__" m
+    Nothing -> ""
+
+legacyWarning : String -> String
+legacyWarning file =
+  "A snapshot uses a legacy snapshot format; please update it to the new format with `cargo insta test --force-update-snapshots --accept`.\nSnapshot is at: ${file}\n"
+
+readOld : Settings -> String -> Maybe Snapshot ! {Fs, Process, Console}
+readOld s file =
+  if exists (onDisk file)
+    then case readToString (onDisk file) of
+      Ok text ->
+        let
+          warned = if isLegacySnapshot text then putStr (legacyWarning file) else ()
+        in case parseSnapshot file text of
+          Ok o -> Just o
+          Err e ->
+            let
+              warning = if Settings.colors s then "\x1B[33m\x1B[1mwarning\x1B[0m" else "warning"
+              failed = "Failed to parse snapshot file; a new snapshot will be generated"
+              said = putStr ("${warning}: ${failed}: ${file}\n  Error: ${e}\n")
+            in Nothing
+      Err _ -> Nothing
+    else Nothing
+
+passesFor : ToolConfig -> Snapshot -> Snapshot -> Bool
+passesFor c o n =
+  if ToolConfig.cfgFullMatch c
+    then snapshotsMatchFully o n
+    else matches (snapshotContents o) (snapshotContents n)
+
+-- Asserts that `value` matches the snapshot `name`, as `settings` place it.
+-- `expression` is recorded as what was snapshotted.
+@pub
+assertSnapshotWith
+   : Settings
+  -> String
+  -> Maybe String
+  -> String
+  -> () ! {Fs, Process, Console, Test}
+assertSnapshotWith s name expression value =
+  case toolConfig (Settings.workspace s) of
+    Err e -> fail e
+    Ok c ->
+      let
+        stored = snapshotName s name
+        file = snapshotFile s name
+        old = readOld s file
+        n =
+          snapshot (moduleOf s) (Just stored) (metadataFor s expression) (contents value TextKind.File)
+        passes =
+          case old of
+            Just o -> passesFor c o n
+            Nothing -> False
+      in if passes
+        then let
+          pending = newPath (pendingPath (Settings.workspace s) file)
+          removed = if exists (onDisk pending) then removeFile (onDisk pending) else Ok ()
+        in if ToolConfig.cfgUpdate c == SnapshotUpdate.Force
+          then let b = update s c (Just file) n in ()
+          else ()
+        else let
+          reported = report s c old n (Just file)
+          behavior = update s c (Just file) n
+        in finish s c (Just stored) behavior
+
+-- Asserts that `value` matches the snapshot `name`, with the default
+-- settings.
+@pub
+assertSnapshot : String -> String -> () ! {Fs, Process, Console, Test}
+assertSnapshot name value = assertSnapshotWith (settings ()) name (Just name) value
+
+-- Asserts that `value` matches `reference`, a snapshot written in the test.
+-- A mismatch prints the new value as a literal to paste in.
+@pub
+assertInlineSnapshotWith
+   : Settings
+  -> Maybe String
+  -> String
+  -> String
+  -> () ! {Fs, Process, Console, Test}
+assertInlineSnapshotWith s expression value reference =
+  case toolConfig (Settings.workspace s) of
+    Err e -> fail e
+    Ok c ->
+      let
+        old = snapshot (moduleOf s) Nothing noMetadata (fromInlineLiteral reference)
+        n =
+          snapshot (moduleOf s) Nothing (metadataFor s expression) (contents value TextKind.Inline)
+      in if passesFor c old n
+        then ()
+        else let
+          reported = report s c (Just old) n Nothing
+          behavior = update s c Nothing n
+        in finish s c Nothing behavior
+
+@pub
+assertInlineSnapshot : String -> String -> () ! {Fs, Process, Console, Test}
+assertInlineSnapshot value reference =
+  assertInlineSnapshotWith (settings ()) Nothing value reference
+
+@terminating
+acceptEntries : String -> List String -> Int -> Int ! {Fs, Process, Div}
+acceptEntries dir entries count =
+  case entries of
+    Nil -> count
+    entry :: rest ->
+      let
+        path = joinPath dir entry
+      in if S.endsWith ".snap.new" entry
+        then let
+          moved = rename (onDisk path) (onDisk (S.take path (stringByteLength path - 4)))
+        in acceptEntries dir rest (count + 1)
+        else if not (S.contains "." entry)
+          then acceptEntries dir rest (count + acceptPending path)
+          else acceptEntries dir rest count
+
+-- Accepts every pending snapshot under `dir`: each `name.snap.new` becomes
+-- `name.snap`. Returns how many there were.
+@pub
+acceptPending : String -> Int ! {Fs, Process, Div}
+acceptPending dir =
+  case readDir (onDisk dir) of
+    Ok names -> acceptEntries dir names 0
+    Err _ -> 0

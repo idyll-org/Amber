@@ -1,0 +1,6 @@
+[package]
+name = "Amber"
+version = "0.2.2"
+
+[dependencies]
+Diff = { git = "https://github.com/idyll-org/Diff", branch = "main" }

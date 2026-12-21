@@ -1,0 +1,463 @@
+-- What insta prints about a snapshot: a summary, the contents, or a diff
+-- against the old snapshot. The crate's `src/output.rs`, with the styles of
+-- the `console` crate it prints with.
+--
+-- Copyright Armin Ronacher and the insta contributors, and the Idyll port's
+-- authors. Licensed under Apache-2.0: see LICENSE and COPYRIGHT.
+
+use Std.Collections.Vector as V
+use Std.Collections.Vector (Vector)
+use Std.String as S
+use Std.Tuple (fst, snd)
+use Std.Bool (not)
+use Diff (diffLines, textDiffConfig, withAlgorithm, groupedOps, iterInlineChangesByWords, InlineChange, inlineMissingNewline, Algorithm, ChangeTag, DiffOp, TextDiff)
+use Amber.YamlDoc (toYaml)
+use Amber.Snapshot.*
+
+-- --- styles --------------------------------------------------------------------------------
+
+-- A colour and attributes, as `console::Style` has them: the colour's ANSI
+-- number, and the attributes bold, dim, italic and underlined as SGR codes.
+record Style = {
+  color : Maybe Int,
+  attrs : Vector Int
+  }
+
+plain : Style
+plain = Style { color = Nothing, attrs = V.empty }
+
+cyan : Style -> Style
+cyan s = { s | color = Just 6 }
+
+red : Style -> Style
+red s = { s | color = Just 1 }
+
+green : Style -> Style
+green s = { s | color = Just 2 }
+
+yellow : Style -> Style
+yellow s = { s | color = Just 3 }
+
+addAttr : Int -> Style -> Style
+addAttr code s =
+  if V.elem code (Style.attrs s) then s else { s | attrs = V.pushBack (Style.attrs s) code }
+
+bold : Style -> Style
+bold s = addAttr 1 s
+
+dim : Style -> Style
+dim s = addAttr 2 s
+
+underlined : Style -> Style
+underlined s = addAttr 4 s
+
+isNothingInt : Maybe Int -> Bool
+isNothingInt m =
+  case m of
+    Nothing -> True
+    Just _ -> False
+
+-- `text` in `style`, if colours are on: the colour, the attributes in their
+-- order, the text, and a reset.
+paint : Bool -> Style -> String -> String
+paint colors style text =
+  if not colors or (isNothingInt (Style.color style) and V.isEmpty (Style.attrs style))
+    then text
+    else let
+      color =
+        case Style.color style of
+          Just n -> "\x1B[${30 + n}m"
+          Nothing -> ""
+      attrs =
+        S.concatAll (V.toList (V.map (\a -> "\x1B[${a}m") (V.filter (\a ->
+          V.elem a (Style.attrs style)) (V.fromList #[1, 2, 3, 4]))))
+    in color ++ attrs ++ text ++ "\x1B[0m"
+
+charCount : String -> Int
+charCount s = arrayLen (stringToChars s)
+
+-- `text` right-aligned in `width` characters.
+padLeft : Int -> String -> String
+padLeft width text = S.repeat " " (width - charCount text) ++ text
+
+-- `text` centred in `width` characters of `fill`, the odd one after.
+center : Int -> String -> String -> String
+center width fill text =
+  let
+    pad = width - charCount text
+  in if pad <= 0 then text else S.repeat fill (pad / 2) ++ text ++ S.repeat fill (pad - pad / 2)
+
+sat : Int -> Int -> Int
+sat a b = if a > b then a - b else 0
+
+-- --- the printer ---------------------------------------------------------------------------
+
+-- What to print, and how. Make one with `printer`, and change it with the
+-- `with...` setters below.
+@pub
+record Printer = {
+  prWorkspace : String,
+  prOld : Maybe Snapshot,
+  prNew : Snapshot,
+  oldHint : String,
+  newHint : String,
+  showInfo : Bool,
+  showDiff : Bool,
+  title : Maybe String,
+  prLine : Maybe Int,
+  prSnapshotFile : Maybe String,
+  -- Whether to print ANSI colours.
+  prColors : Bool,
+  -- The terminal's width.
+  prWidth : Int,
+  -- Whether the snapshot's source file exists: it is shown relative to the
+  -- workspace only if it does, as the crate finds by canonicalizing it.
+  sourceExists : Bool
+  }
+
+-- A printer for `new` against `old`, in `workspace`, as the crate makes one.
+@pub
+printer : String -> Maybe Snapshot -> Snapshot -> Printer
+printer workspace old new =
+  Printer { prWorkspace = workspace, prOld = old, prNew = new, oldHint = "old snapshot", newHint = "new results", showInfo = False, showDiff = False, title = Nothing, prLine = Nothing, prSnapshotFile = Nothing, prColors = False, prWidth = 80, sourceExists = False }
+
+@pub
+withHints : String -> String -> Printer -> Printer
+withHints old new p = { p | oldHint = old, newHint = new }
+
+@pub
+withShowInfo : Bool -> Printer -> Printer
+withShowInfo b p = { p | showInfo = b }
+
+@pub
+withShowDiff : Bool -> Printer -> Printer
+withShowDiff b p = { p | showDiff = b }
+
+@pub
+withTitle : Maybe String -> Printer -> Printer
+withTitle t p = { p | title = t }
+
+@pub
+withLine : Maybe Int -> Printer -> Printer
+withLine l p = { p | prLine = l }
+
+@pub
+withSnapshotFile : Maybe String -> Printer -> Printer
+withSnapshotFile f p = { p | prSnapshotFile = f }
+
+@pub
+withColors : Bool -> Printer -> Printer
+withColors b p = { p | prColors = b }
+
+@pub
+withWidth : Int -> Printer -> Printer
+withWidth w p = { p | prWidth = w }
+
+@pub
+withSourceExists : Bool -> Printer -> Printer
+withSourceExists b p = { p | sourceExists = b }
+
+joinPath : String -> String -> String
+joinPath base rest =
+  if base == "" or S.startsWith "/" rest
+    then rest
+    else if S.endsWith "/" base then base ++ rest else base ++ "/" ++ rest
+
+-- `path` without `base` in front, if it is under `base`.
+stripBase : String -> String -> Maybe String
+stripBase base path =
+  let
+    prefix = if S.endsWith "/" base then base else base ++ "/"
+  in if path == base
+    then Just ""
+    else if S.startsWith prefix path then Just (S.drop path (stringByteLength prefix)) else Nothing
+
+lexicalStep : Bool -> Vector String -> String -> Vector String
+lexicalStep absolute acc part =
+  if part == "" or part == "."
+    then acc
+    else if part == ".."
+      then let
+        atTop = V.isEmpty acc or V.getOr "" acc (V.len acc - 1) == ".."
+      in if not atTop
+        then V.take acc (V.len acc - 1)
+        else if absolute then acc else V.pushBack acc part
+      else V.pushBack acc part
+
+-- `path` with `.` and `..` resolved as far as they go.
+lexical : String -> String
+lexical path =
+  let
+    absolute = S.startsWith "/" path
+    parts = V.foldl (lexicalStep absolute) V.empty (V.fromList (S.split "/" path))
+  in (if absolute then "/" else "") ++ S.join "/" (V.toList parts)
+
+-- The source, relative to the workspace: the crate canonicalizes the joined
+-- path, and falls back to the workspace itself when that fails.
+relativeSource : Printer -> String -> String
+relativeSource p source =
+  let
+    ws = Printer.prWorkspace p
+    joined = joinPath ws source
+  in if Printer.sourceExists p
+    then case stripBase ws (lexical joined) of
+      Just rest -> rest
+      Nothing -> ws
+    else ws
+
+one : String -> Vector String
+one s = V.singleton s
+
+summary : Printer -> Vector String
+summary p =
+  let
+    s = Printer.prNew p
+    colors = Printer.prColors p
+    ws = Printer.prWorkspace p
+    fileLine =
+      case Printer.prSnapshotFile p of
+        Just file ->
+          let
+            shown =
+              case stripBase ws file of
+                Just rest -> rest
+                Nothing ->
+                  case stripBase ws (joinPath ws file) of
+                    Just rest -> rest
+                    Nothing -> file
+          in one ("Snapshot file: " ++ paint colors (underlined (cyan plain)) shown)
+        Nothing -> V.empty
+    nameLine =
+      case snapshotNameOf s of
+        Just name -> "Snapshot: " ++ paint colors (yellow plain) name
+        Nothing -> "Snapshot: " ++ paint colors (dim plain) "<inline>"
+    m = snapshotMetadata s
+    sourceLine =
+      case metaSource m of
+        Just source ->
+          let
+            lineNumber =
+              case Printer.prLine p of
+                Just n -> Just n
+                Nothing -> metaAssertionLine m
+            suffix =
+              case lineNumber of
+                Just n -> ":" ++ paint colors (bold plain) (showInt n)
+                Nothing -> ""
+          in one ("Source: " ++ paint colors (cyan plain) (relativeSource p source) ++ suffix)
+        Nothing -> V.empty
+    inputLine =
+      case metaInputFile m of
+        Just f -> one ("Input file: " ++ paint colors (cyan plain) f)
+        Nothing -> V.empty
+  in V.concat (V.fromList #[fileLine, one nameLine, sourceLine, inputLine])
+
+rule : Printer -> String
+rule p = S.repeat "─" (Printer.prWidth p)
+
+two : String -> String -> Vector String
+two a b = V.pushBack (V.singleton a) b
+
+info : Printer -> Vector String
+info p =
+  let
+    m = snapshotMetadata (Printer.prNew p)
+    expression =
+      case metaExpression m of
+        Just e -> two ("Expression: " ++ e) (rule p)
+        Nothing -> V.empty
+    description =
+      case descriptionOf m of
+        Just d -> two d (rule p)
+        Nothing -> V.empty
+    extra =
+      case metaInfo m of
+        Just y -> two (trimStart (S.drop (trim (toYaml y)) 3)) (rule p)
+        Nothing -> V.empty
+  in V.concat (V.fromList #[expression, description, extra])
+
+numberedLine : Printer -> Vector String -> Int -> String
+numberedLine p lines k =
+  paint (Printer.prColors p) (bold (dim (cyan plain))) (padLeft 5 (showInt (k + 1))) ++ " │ " ++ V.getOr "" lines k
+
+snapshotBody : Printer -> Vector String
+snapshotBody p =
+  let
+    lines = rustLines (contentsText (snapshotContents (Printer.prNew p)))
+    numbered = V.map (numberedLine p lines) (V.range 0 (V.len lines))
+    width = Printer.prWidth p
+  in V.concat (V.fromList #[
+    one (rule p),
+    if Printer.showInfo p then info p else V.empty,
+    two "Snapshot Contents:" ("──────┬" ++ S.repeat "─" (sat width 7)),
+    numbered,
+    one ("──────┴" ++ S.repeat "─" (sat width 7))
+  ])
+
+trailingNewline : String -> String
+trailingNewline s =
+  if S.endsWith "\r\n" s
+    then "\r\n"
+    else if S.endsWith "\r" s then "\r" else if S.endsWith "\n" s then "\n" else ""
+
+codeAt : Array Char -> Int -> Int
+codeAt cs k = charCode (arrayGetOr ' ' cs k)
+
+@terminating
+newlinesFrom : Array Char -> Int -> Int -> Bool -> Bool -> Bool -> (Bool, Bool, Bool)
+newlinesFrom cs n k cr crlf lf =
+  if k >= n
+    then (cr, crlf, lf)
+    else if codeAt cs k == 13
+      then (if k + 1 < n and codeAt cs (k + 1) == 10
+        then newlinesFrom cs n (k + 2) cr True lf
+        else newlinesFrom cs n (k + 1) True crlf lf)
+      else if codeAt cs k == 10
+        then newlinesFrom cs n (k + 1) cr crlf True
+        else newlinesFrom cs n (k + 1) cr crlf lf
+
+-- Which kinds of line ending `s` has: lone CR, CRLF, lone LF. A CR counts as
+-- lone when it is followed by anything but LF, or ends the text.
+detectNewlines : String -> (Bool, Bool, Bool)
+detectNewlines s = let cs = stringToChars s in newlinesFrom cs (arrayLen cs) 0 False False False
+
+countTrue : Bool -> Int
+countTrue b = if b then 1 else 0
+
+-- Whether line endings are part of the difference, and so shown.
+newlinesMatter : String -> String -> Bool
+newlinesMatter left right =
+  if trailingNewline left != trailingNewline right
+    then True
+    else case detectNewlines left of
+      (cr1, crlf1, lf1) ->
+        case detectNewlines right of
+          (cr2, crlf2, lf2) ->
+            countTrue (cr1 or cr2) + countTrue (crlf1 or crlf2) + countTrue (lf1 or lf2) > 1
+
+replaceAll : String -> String -> String -> String
+replaceAll from to text = S.join to (S.split from text)
+
+-- Invisible characters made visible.
+renderInvisible : String -> Bool -> String
+renderInvisible s newlines =
+  if newlines or S.contains "\x1B" s or S.contains "\x07" s or S.contains "\x08" s or S.contains "\x7F" s
+    then replaceAll "\x7F" "␡" (replaceAll "\x1B" "␛" (replaceAll "\x08" "␈" (replaceAll "\x07" "␇" (replaceAll "␍\r␊\n" "␍␊\r\n" (replaceAll "\n" "␊\n" (replaceAll "\r" "␍\r" s))))))
+    else s
+
+orZero : Maybe Int -> Int
+orZero m =
+  case m of
+    Just n -> n
+    Nothing -> 0
+
+valueText : Printer -> Bool -> Style -> (Bool, String) -> String
+valueText p matter colour v =
+  case v of
+    (emphasized, text) ->
+      paint (Printer.prColors p) (if emphasized
+        then underlined colour
+        else colour) (renderInvisible text matter)
+
+valuesText : Printer -> Bool -> InlineChange -> Style -> String
+valuesText p matter c colour =
+  S.concatAll (V.toList (V.map (valueText p matter colour) (InlineChange.values c)))
+
+number : Printer -> Style -> Int -> String
+number p style n = paint (Printer.prColors p) style (padLeft 5 (showInt (n + 1)))
+
+changeLine : Printer -> Bool -> InlineChange -> String
+changeLine p matter c =
+  let
+    colors = Printer.prColors p
+    blank = S.repeat " " 5
+    oldNumber = number p (dim (cyan plain)) (orZero (InlineChange.inlineOldIndex c))
+    newNumber = number p (bold (dim (cyan plain))) (orZero (InlineChange.inlineNewIndex c))
+    start =
+      case InlineChange.inlineTag c of
+        ChangeTag.Insert ->
+          blank ++ " " ++ newNumber ++ " │" ++ paint colors (green plain) "+" ++ valuesText p matter c (green plain)
+        ChangeTag.Delete ->
+          oldNumber ++ " " ++ blank ++ " │" ++ paint colors (red plain) "-" ++ valuesText p matter c (red plain)
+        ChangeTag.Equal ->
+          oldNumber ++ " " ++ newNumber ++ " │ " ++ valuesText p matter c (dim plain)
+  in start ++ (if inlineMissingNewline c then "\n" else "")
+
+opText : Printer -> Bool -> TextDiff -> DiffOp -> String
+opText p matter d op =
+  S.concatAll (V.toList (V.map (changeLine p matter) (iterInlineChangesByWords d op)))
+
+groupText : Printer -> Bool -> TextDiff -> Vector (Vector DiffOp) -> Int -> String
+groupText p matter d groups k =
+  let
+    separator =
+      if k > 0 then "┈┈┈┈┈┈┈┈┈┈┈┈┼" ++ S.repeat "┈" (sat (Printer.prWidth p) 13) ++ "\n" else ""
+  in separator ++ S.concatAll (V.toList (V.map (opText p matter d) (V.getOr V.empty groups k)))
+
+isEqualOp : DiffOp -> Bool
+isEqualOp op =
+  case op of
+    DiffOp.Equal _ _ _ -> True
+    _ -> False
+
+changeset : Printer -> Vector String
+changeset p =
+  let
+    colors = Printer.prColors p
+    width = Printer.prWidth p
+    oldText =
+      case Printer.prOld p of
+        Just o -> Just (contentsText (snapshotContents o))
+        Nothing -> Nothing
+    hasOld =
+      case oldText of
+        Just _ -> True
+        Nothing -> False
+    newText = contentsText (snapshotContents (Printer.prNew p))
+    oldValue =
+      case oldText of
+        Just t -> t
+        Nothing -> ""
+    matter = newlinesMatter oldValue newText
+    d = diffLines (withAlgorithm Algorithm.Patience textDiffConfig) oldValue newText
+    oldHead = if hasOld then one (paint colors (red plain) ("-" ++ Printer.oldHint p)) else V.empty
+    heads = V.pushBack oldHead (paint colors (green plain) ("+" ++ Printer.newHint p))
+    blank = S.repeat " " 5
+    groups = groupedOps d 4
+    hasChanges = not hasOld or V.any (\op -> not (isEqualOp op)) (TextDiff.ops d)
+    body = S.concatAll (V.toList (V.map (groupText p matter d groups) (V.range 0 (V.len groups))))
+    dash = paint colors (dim plain) (padLeft 5 "-")
+    same = paint colors (cyan plain) " snapshots are matching"
+    matching = if hasChanges then "" else blank ++ " " ++ dash ++ " │" ++ same ++ "\n"
+    bar = S.repeat "─" (sat width 13)
+    head =
+      V.concat (V.fromList #[
+        one (rule p),
+        if Printer.showInfo p then info p else V.empty,
+        heads,
+        one ("────────────┬" ++ bar)
+      ])
+    text =
+      S.join "\n" (V.toList head) ++ "\n" ++ body ++ matching ++ "────────────┴" ++ S.repeat "─" (sat width 13)
+  in V.fromList (S.split "\n" text)
+
+-- Everything the printer prints, as lines.
+@pub
+printedLines : Printer -> Vector String
+printedLines p =
+  let
+    titleLine =
+      case Printer.title p of
+        Just t ->
+          one (paint (Printer.prColors p) (bold plain) (center (Printer.prWidth p) "━" " ${t} "))
+        Nothing -> V.empty
+  in V.concat (V.fromList #[
+    titleLine,
+    summary p,
+    if Printer.showDiff p then changeset p else snapshotBody p
+  ])
+
+-- Everything the printer prints, each line ended.
+@pub
+printedText : Printer -> String
+printedText p = S.concatAll (V.toList (V.map (\l -> l ++ "\n") (printedLines p)))

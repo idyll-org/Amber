@@ -1,0 +1,16 @@
+# Written by idyll. Commit this file: it is what makes a build on
+# another machine the build you tested. Change it with `idyll update`.
+
+version = 1
+
+[[package]]
+name = "Diff"
+source = "git+https://github.com/idyll-org/Diff?branch=main"
+rev = "7265ebdbee4b44a958bc00278111e502ac42df55"
+tree = "a8fdae6f65e22a27b7c4172946bac8083ad39743"
+
+[[package]]
+name = "UnicodeSegmentation"
+source = "git+https://github.com/idyll-org/UnicodeSegmentation?branch=main"
+rev = "f87b2fd13c3f327b831418a74b8f93b36f608dc1"
+tree = "54a60f752d95652e2607a2b0a9cb2431b27da12f"

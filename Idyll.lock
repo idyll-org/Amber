@@ -6,8 +6,8 @@ version = 1
 [[package]]
 name = "Diff"
 source = "git+https://github.com/idyll-org/Diff?branch=main"
-rev = "7265ebdbee4b44a958bc00278111e502ac42df55"
-tree = "a8fdae6f65e22a27b7c4172946bac8083ad39743"
+rev = "052e9207e65e8f8b27b6401fb78ad444d09e22b9"
+tree = "0a6c476d8f41f804c08cba9ea5409054f1e424a7"
 
 [[package]]
 name = "UnicodeSegmentation"

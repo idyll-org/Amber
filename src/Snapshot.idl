@@ -21,10 +21,7 @@ data TextKind = Inline | File
 -- A snapshot's text as written, and where it came from: read with
 -- `contentsBody` and `contentsKind`.
 @pub
-record Contents = {
-  body : String,
-  kind : TextKind
-  }
+record Contents = { body : String, kind : TextKind }
 
 @pub
 contents : String -> TextKind -> Contents
@@ -328,7 +325,7 @@ record MetaData = {
   expression : Maybe String,
   info : Maybe Yaml,
   inputFile : Maybe String
-  }
+}
 
 @pub
 metaData
@@ -340,7 +337,14 @@ metaData
   -> Maybe String
   -> MetaData
 metaData source line description expression info inputFile =
-  MetaData { source = source, assertionLine = line, description = description, expression = expression, info = info, inputFile = inputFile }
+  MetaData {
+    source = source,
+    assertionLine = line,
+    description = description,
+    expression = expression,
+    info = info,
+    inputFile = inputFile
+  }
 
 @pub
 metaSource : MetaData -> Maybe String
@@ -457,12 +461,7 @@ forPersistence m = { m | assertionLine = Nothing }
 -- A snapshot: read with `snapshotModule`, `snapshotNameOf`, `snapshotMetadata`
 -- and `snapshotContents`.
 @pub
-record Snapshot = {
-  moduleName : String,
-  name : Maybe String,
-  metadata : MetaData,
-  text : Contents
-  }
+record Snapshot = { moduleName : String, name : Maybe String, metadata : MetaData, text : Contents }
 
 @pub
 snapshot : String -> Maybe String -> MetaData -> Contents -> Snapshot

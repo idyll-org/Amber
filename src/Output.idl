@@ -18,10 +18,7 @@ use Amber.Snapshot.*
 
 -- A colour and attributes, as `console::Style` has them: the colour's ANSI
 -- number, and the attributes bold, dim, italic and underlined as SGR codes.
-record Style = {
-  color : Maybe Int,
-  attrs : Vector Int
-  }
+record Style = { color : Maybe Int, attrs : Vector Int }
 
 plain : Style
 plain = Style { color = Nothing, attrs = V.empty }
@@ -113,13 +110,27 @@ record Printer = {
   -- Whether the snapshot's source file exists: it is shown relative to the
   -- workspace only if it does, as the crate finds by canonicalizing it.
   sourceExists : Bool
-  }
+}
 
 -- A printer for `new` against `old`, in `workspace`, as the crate makes one.
 @pub
 printer : String -> Maybe Snapshot -> Snapshot -> Printer
 printer workspace old new =
-  Printer { prWorkspace = workspace, prOld = old, prNew = new, oldHint = "old snapshot", newHint = "new results", showInfo = False, showDiff = False, title = Nothing, prLine = Nothing, prSnapshotFile = Nothing, prColors = False, prWidth = 80, sourceExists = False }
+  Printer {
+    prWorkspace = workspace,
+    prOld = old,
+    prNew = new,
+    oldHint = "old snapshot",
+    newHint = "new results",
+    showInfo = False,
+    showDiff = False,
+    title = Nothing,
+    prLine = Nothing,
+    prSnapshotFile = Nothing,
+    prColors = False,
+    prWidth = 80,
+    sourceExists = False
+  }
 
 @pub
 withHints : String -> String -> Printer -> Printer

@@ -38,7 +38,7 @@ record ToolConfig = {
   cfgFullMatch : Bool,
   cfgOutput : OutputBehavior,
   cfgUpdate : SnapshotUpdate
-  }
+}
 
 @pub
 forcePass : ToolConfig -> Bool
@@ -210,7 +210,12 @@ toolConfig workspace =
               case update of
                 Err e -> Err e
                 Ok u ->
-                  Ok (ToolConfig { cfgForcePass = fp, cfgFullMatch = full, cfgOutput = o, cfgUpdate = u })
+                  Ok (ToolConfig {
+                    cfgForcePass = fp,
+                    cfgFullMatch = full,
+                    cfgOutput = o,
+                    cfgUpdate = u
+                  })
 
 -- Whether this looks like a CI run: `CI` set to anything but `false`, `0` or
 -- nothing, or `TF_BUILD` set.
@@ -269,7 +274,7 @@ record Settings = {
   width : Int,
   reviewHint : String,
   stopHint : String
-  }
+}
 
 colorsForced : () -> Bool ! Process
 colorsForced u =
@@ -298,7 +303,7 @@ settings u =
     width = 80,
     reviewHint = "To update snapshots, accept the .snap.new files, or run the tests with INSTA_UPDATE=always",
     stopHint = "Stopped on the first failure."
-    }
+  }
 
 @pub
 withWorkspace : String -> Settings -> Settings

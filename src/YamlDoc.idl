@@ -89,14 +89,20 @@ isDigit b = b >= 48 and b <= 57
 
 @terminating
 digitsFrom : String -> Int -> Int
-digitsFrom s i = if i < stringByteLength s and isDigit (byteAt s i) then digitsFrom s (i + 1) else i
+digitsFrom s i
+  | i < stringByteLength s and isDigit (byteAt s i) = digitsFrom s (i + 1)
+  | otherwise = i
 
 signEnd : String -> Int -> Int
-signEnd s i = if i < stringByteLength s and (byteAt s i == 43 or byteAt s i == 45) then i + 1 else i
+signEnd s i
+  | i < stringByteLength s and (byteAt s i == 43 or byteAt s i == 45) = i + 1
+  | otherwise = i
 
 @terminating
 skipZeros : String -> Int -> Int
-skipZeros s i = if i < stringByteLength s - 1 and byteAt s i == 48 then skipZeros s (i + 1) else i
+skipZeros s i
+  | i < stringByteLength s - 1 and byteAt s i == 48 = skipZeros s (i + 1)
+  | otherwise = i
 
 -- Whether Rust's `str::parse::<i64>` accepts `s`: a sign, then digits, in
 -- range.
@@ -149,31 +155,24 @@ hexDigit : Int -> String
 hexDigit n = stringSlice "0123456789abcdef" n (n + 1)
 
 byteEscape : Int -> Maybe String
-byteEscape b =
-  if b == 34
-    then Just "\\\""
-    else if b == 92
-      then Just "\\\\"
-      else if b == 8
-        then Just "\\b"
-        else if b == 9
-          then Just "\\t"
-          else if b == 10
-            then Just "\\n"
-            else if b == 12
-              then Just "\\f"
-              else if b == 13
-                then Just "\\r"
-                else if b < 32 or b == 127
-                  then Just (if b < 16 then "\\u000${hexDigit b}" else "\\u001${hexDigit (b - 16)}")
-                  else Nothing
+byteEscape b
+  | b == 34 = Just "\\\""
+  | b == 92 = Just "\\\\"
+  | b == 8 = Just "\\b"
+  | b == 9 = Just "\\t"
+  | b == 10 = Just "\\n"
+  | b == 12 = Just "\\f"
+  | b == 13 = Just "\\r"
+  | b < 32 or b == 127 =
+    Just (if b < 16 then "\\u000${hexDigit b}" else "\\u001${hexDigit (b - 16)}")
+  | otherwise = Nothing
 
 @terminating
 escapeFrom : String -> Int -> Int -> Int -> Vector String -> String
-escapeFrom v n i from acc =
-  if i >= n
-    then S.concatAll (V.toList (V.pushBack acc (stringSlice v from n)))
-    else case byteEscape (byteAt v i) of
+escapeFrom v n i from acc
+  | i >= n = S.concatAll (V.toList (V.pushBack acc (stringSlice v from n)))
+  | otherwise =
+    case byteEscape (byteAt v i) of
       Just e ->
         escapeFrom v n (i + 1) (i + 1) (V.pushBack (V.pushBack acc (stringSlice v from i)) e)
       Nothing -> escapeFrom v n (i + 1) from acc
@@ -233,7 +232,9 @@ needsQuotes s =
   s == "" or S.startsWith " " s or S.endsWith " " s or startsWithAny "&*?|-<>=!%@" s or V.any specialChar (V.fromArray (stringToChars s)) or elemString s keywords or S.startsWith "." s or S.startsWith "0x" s or parsesAsInt s or parsesAsFloat s
 
 indent : Int -> String
-indent level = if level <= 0 then "" else S.repeat "  " level
+indent level
+  | level <= 0 = ""
+  | otherwise = S.repeat "  " level
 
 @terminating
 emitNode : Bool -> Int -> Yaml -> String
@@ -250,10 +251,10 @@ emitNode lit level node =
 
 @terminating
 emitSeq : Bool -> Int -> Vector Yaml -> String
-emitSeq lit level xs =
-  if V.isEmpty xs
-    then "[]"
-    else let
+emitSeq lit level xs
+  | V.isEmpty xs = "[]"
+  | otherwise =
+    let
       inner = level + 1
     in S.join ("\n" ++ indent inner) (V.toList (V.map (\x -> "-" ++ emitValue lit True inner x) xs))
 
@@ -269,10 +270,10 @@ emitEntry lit inner e =
 
 @terminating
 emitHash : Bool -> Int -> Vector (Yaml, Yaml) -> String
-emitHash lit level entries =
-  if V.isEmpty entries
-    then "{}"
-    else let
+emitHash lit level entries
+  | V.isEmpty entries = "{}"
+  | otherwise =
+    let
       inner = level + 1
     in S.join ("\n" ++ indent inner) (V.toList (V.map (emitEntry lit inner) entries))
 
@@ -313,8 +314,9 @@ literalBlock level text =
 
 @terminating
 trimTrailingNewlines : String -> String
-trimTrailingNewlines s =
-  if S.endsWith "\n" s then trimTrailingNewlines (S.take s (stringByteLength s - 1)) else s
+trimTrailingNewlines s
+  | S.endsWith "\n" s = trimTrailingNewlines (S.take s (stringByteLength s - 1))
+  | otherwise = s
 
 -- The emitter's text for `doc`, with the newline insta adds; `literal` is
 -- `INSTA_YAML_BLOCK_STYLE=1`, which writes strings of several lines as
@@ -387,10 +389,11 @@ orZero m =
     Nothing -> 0
 
 digitValue : Int -> Int
-digitValue b =
-  if b >= 48 and b <= 57
-    then b - 48
-    else if b >= 97 and b <= 122 then b - 87 else if b >= 65 and b <= 90 then b - 55 else 99
+digitValue b
+  | b >= 48 and b <= 57 = b - 48
+  | b >= 97 and b <= 122 = b - 87
+  | b >= 65 and b <= 90 = b - 55
+  | otherwise = 99
 
 minInt : Int
 minInt = 0 - 9223372036854775807 - 1
@@ -399,10 +402,10 @@ minInt = 0 - 9223372036854775807 - 1
 -- `i64` fits: `Nothing` if a digit is out of range or the value overflows.
 @terminating
 radixFrom : Int -> String -> Int -> Int -> Maybe Int
-radixFrom radix body i acc =
-  if i >= stringByteLength body
-    then Just acc
-    else let
+radixFrom radix body i acc
+  | i >= stringByteLength body = Just acc
+  | otherwise =
+    let
       d = digitValue (byteAt body i)
     in if d >= radix
       then Nothing
@@ -432,8 +435,9 @@ lineAt r i = V.getOr "" r i
 
 @terminating
 spacesFrom : String -> Int -> Int
-spacesFrom line i =
-  if i < stringByteLength line and byteAt line i == 32 then spacesFrom line (i + 1) else i
+spacesFrom line i
+  | i < stringByteLength line and byteAt line i == 32 = spacesFrom line (i + 1)
+  | otherwise = i
 
 indentOf : String -> Int
 indentOf line = spacesFrom line 0
@@ -446,16 +450,17 @@ isBlank line = let c = S.trim line in c == "" or S.startsWith "#" c
 
 @terminating
 skipBlank : Vector String -> Int -> Int
-skipBlank r i = if i < V.len r and isBlank (lineAt r i) then skipBlank r (i + 1) else i
+skipBlank r i
+  | i < V.len r and isBlank (lineAt r i) = skipBlank r (i + 1)
+  | otherwise = i
 
 @terminating
 commentFrom : String -> Int -> Int -> String
-commentFrom text n i =
-  if i >= n
-    then text
-    else if byteAt text i == 35 and (i == 0 or byteAt text (i - 1) == 32 or byteAt text (i - 1) == 9)
-      then S.take text i
-      else commentFrom text n (i + 1)
+commentFrom text n i
+  | i >= n = text
+  | byteAt text i == 35 and (i == 0 or byteAt text (i - 1) == 32 or byteAt text (i - 1) == 9) =
+    S.take text i
+  | otherwise = commentFrom text n (i + 1)
 
 -- `text` without a comment: `#` after a space, or at the start.
 withoutComment : String -> String
@@ -466,15 +471,16 @@ trimSpaces s = S.trim s
 
 @terminating
 skipSpaces : String -> Int -> Int -> Int
-skipSpaces content n i =
-  if i < n and byteAt content i == 32 then skipSpaces content n (i + 1) else i
+skipSpaces content n i
+  | i < n and byteAt content i == 32 = skipSpaces content n (i + 1)
+  | otherwise = i
 
 @terminating
 plainColon : String -> Int -> Int -> Maybe Int
-plainColon content n i =
-  if i >= n
-    then Nothing
-    else let
+plainColon content n i
+  | i >= n = Nothing
+  | otherwise =
+    let
       b = byteAt content i
     in if b == 35 and i > 0 and byteAt content (i - 1) == 32
       then Nothing
@@ -510,10 +516,10 @@ isNothingInt m =
 
 @terminating
 quotedFrom : String -> Int -> Int -> Int -> Maybe Int
-quotedFrom text n q i =
-  if i >= n
-    then Nothing
-    else let
+quotedFrom text n q i
+  | i >= n = Nothing
+  | otherwise =
+    let
       b = byteAt text i
     in if q == 34 and b == 92
       then quotedFrom text n q (i + 2)
@@ -545,60 +551,48 @@ hexValue : String -> Int
 hexValue text = orZero (radixValue 16 text)
 
 simpleEscape : String -> Maybe String
-simpleEscape c =
-  if c == "0"
-    then Just "\x00"
-    else if c == "a"
-      then Just "\x07"
-      else if c == "b"
-        then Just "\x08"
-        else if c == "t" or c == "\t"
-          then Just "\t"
-          else if c == "n"
-            then Just "\n"
-            else if c == "v"
-              then Just "\x0B"
-              else if c == "f"
-                then Just "\x0C"
-                else if c == "r"
-                  then Just "\r"
-                  else if c == "e"
-                    then Just "\x1B"
-                    else if c == " "
-                      then Just " "
-                      else if c == "\""
-                        then Just "\""
-                        else if c == "/"
-                          then Just "/"
-                          else if c == "\\"
-                            then Just "\\"
-                            else if c == "N"
-                              then Just "\U00000085"
-                              else if c == "_"
-                                then Just "\U000000A0"
-                                else if c == "L"
-                                  then Just "\U00002028"
-                                  else if c == "P" then Just "\U00002029" else Nothing
+simpleEscape c
+  | c == "0" = Just "\x00"
+  | c == "a" = Just "\x07"
+  | c == "b" = Just "\x08"
+  | c == "t" or c == "\t" = Just "\t"
+  | c == "n" = Just "\n"
+  | c == "v" = Just "\x0B"
+  | c == "f" = Just "\x0C"
+  | c == "r" = Just "\r"
+  | c == "e" = Just "\x1B"
+  | c == " " = Just " "
+  | c == "\"" = Just "\""
+  | c == "/" = Just "/"
+  | c == "\\" = Just "\\"
+  | c == "N" = Just "\U00000085"
+  | c == "_" = Just "\U000000A0"
+  | c == "L" = Just "\U00002028"
+  | c == "P" = Just "\U00002029"
+  | otherwise = Nothing
 
 codedLength : String -> Int
-codedLength c = if c == "x" then 2 else if c == "u" then 4 else if c == "U" then 8 else 0
+codedLength c
+  | c == "x" = 2
+  | c == "u" = 4
+  | c == "U" = 8
+  | otherwise = 0
 
 @terminating
 decodeFrom : String -> Int -> Int -> Int -> Vector String -> String
-decodeFrom body n i from acc =
-  if i >= n
-    then S.concatAll (V.toList (V.pushBack acc (stringSlice body from n)))
-    else if byteAt body i != 92
-      then decodeFrom body n (i + 1) from acc
-      else let
-        before = V.pushBack acc (stringSlice body from i)
-        c = if i + 1 < n then stringSlice body (i + 1) (i + 2) else ""
-        len = codedLength c
-      in if len > 0
-        then decodeFrom body n (i + 2 + len) (i + 2 + len) (V.pushBack before (charText (charFromCode (hexValue (stringSlice body (i + 2) (i + 2 + len))))))
-        else case simpleEscape c of
-          Just out -> decodeFrom body n (i + 2) (i + 2) (V.pushBack before out)
-          Nothing -> decodeFrom body n (i + 2) (i + 2) (V.pushBack before c)
+decodeFrom body n i from acc
+  | i >= n = S.concatAll (V.toList (V.pushBack acc (stringSlice body from n)))
+  | byteAt body i != 92 = decodeFrom body n (i + 1) from acc
+  | otherwise =
+    let
+      before = V.pushBack acc (stringSlice body from i)
+      c = if i + 1 < n then stringSlice body (i + 1) (i + 2) else ""
+      len = codedLength c
+    in if len > 0
+      then decodeFrom body n (i + 2 + len) (i + 2 + len) (V.pushBack before (charText (charFromCode (hexValue (stringSlice body (i + 2) (i + 2 + len))))))
+      else case simpleEscape c of
+        Just out -> decodeFrom body n (i + 2) (i + 2) (V.pushBack before out)
+        Nothing -> decodeFrom body n (i + 2) (i + 2) (V.pushBack before c)
 
 -- The escapes of a double-quoted scalar, its line breaks already folded.
 @terminating
@@ -617,10 +611,10 @@ foldTrimmed lines count k =
 
 @terminating
 foldFrom : Bool -> Vector String -> Int -> Int -> String -> Int -> String
-foldFrom double lines count k acc pendingBreaks =
-  if k >= count
-    then acc
-    else let
+foldFrom double lines count k acc pendingBreaks
+  | k >= count = acc
+  | otherwise =
+    let
       line = foldTrimmed lines count k
     in if k > 0 and line == "" and k < count - 1
       then foldFrom double lines count (k + 1) acc (pendingBreaks + 1)
@@ -644,10 +638,10 @@ foldLines double lines = foldFrom double lines (V.len lines) 0 "" 0
 
 @terminating
 gatherQuoted : Vector String -> Bool -> Int -> Vector String -> (Vector String, Int, String)
-gatherQuoted r double k acc =
-  if k >= V.len r
-    then (acc, k, "")
-    else let
+gatherQuoted r double k acc
+  | k >= V.len r = (acc, k, "")
+  | otherwise =
+    let
       line = lineAt r k
       probe = (if double then "\"" else "'") ++ line
     in case quotedEnd probe 0 of
@@ -676,10 +670,10 @@ readQuoted r i at =
 
 @terminating
 plainMore : Vector String -> Int -> Int -> Vector String -> (Vector String, Int)
-plainMore r parent k acc =
-  if k >= V.len r
-    then (acc, k)
-    else let
+plainMore r parent k acc
+  | k >= V.len r = (acc, k)
+  | otherwise =
+    let
       line = lineAt r k
     in if S.trim line == ""
       then plainMore r parent (k + 1) (V.pushBack acc "")
@@ -701,20 +695,19 @@ readPlain r i parent text =
 
 @terminating
 collectBlock : Vector String -> Int -> Int -> Vector String -> (Vector String, Int)
-collectBlock r parent k acc =
-  if k >= V.len r
-    then (acc, k)
-    else let
+collectBlock r parent k acc
+  | k >= V.len r = (acc, k)
+  | otherwise =
+    let
       line = lineAt r k
     in if S.trim line == "" or indentOf line > parent
       then collectBlock r parent (k + 1) (V.pushBack acc line)
       else (acc, k)
 
 unindentBy : Int -> String -> String
-unindentBy blockIndent l =
-  if stringByteLength l <= blockIndent and indentOf l >= stringByteLength l
-    then ""
-    else S.drop l blockIndent
+unindentBy blockIndent l
+  | stringByteLength l <= blockIndent and indentOf l >= stringByteLength l = ""
+  | otherwise = S.drop l blockIndent
 
 -- A block scalar whose header is `header`, on line `i`, inside `parent`.
 @terminating
@@ -775,15 +768,16 @@ foldBlock lines = foldBlockFrom lines 0 "" False False 0
 
 @terminating
 skipFlowSpace : String -> Int -> Int -> Int
-skipFlowSpace text n i =
-  if i < n and (byteAt text i == 32 or byteAt text i == 10) then skipFlowSpace text n (i + 1) else i
+skipFlowSpace text n i
+  | i < n and (byteAt text i == 32 or byteAt text i == 10) = skipFlowSpace text n (i + 1)
+  | otherwise = i
 
 @terminating
 plainEnd : String -> Int -> Int -> Int
-plainEnd text n i =
-  if i >= n
-    then i
-    else let
+plainEnd text n i
+  | i >= n = i
+  | otherwise =
+    let
       b = stringSlice text i (i + 1)
     in if b == "," or b == "]" or b == "}" or (b == ":" and (i + 1 >= n or stringSlice text (i + 1) (i + 2) == " "))
       then i
@@ -818,7 +812,9 @@ isSeparator text i = byteAt text i == 32 or byteAt text i == 10 or byteAt text i
 
 @terminating
 skipSeparators : String -> Int -> Int -> Int
-skipSeparators text n i = if i < n and isSeparator text i then skipSeparators text n (i + 1) else i
+skipSeparators text n i
+  | i < n and isSeparator text i = skipSeparators text n (i + 1)
+  | otherwise = i
 
 @terminating
 flowLoop : String -> Int -> String -> Bool -> Int -> Vector (Yaml, Maybe Yaml) -> (Yaml, Int)
@@ -845,7 +841,9 @@ flowItems text at close pairs = flowLoop text (stringByteLength text) close pair
 
 @terminating
 skip0 : String -> Int -> Int
-skip0 text i = if i < stringByteLength text and byteAt text i == 32 then skip0 text (i + 1) else i
+skip0 text i
+  | i < stringByteLength text and byteAt text i == 32 = skip0 text (i + 1)
+  | otherwise = i
 
 pairEntry : (Yaml, Maybe Yaml) -> (Yaml, Yaml)
 pairEntry p =
@@ -860,8 +858,9 @@ singleItem p =
     (k, Nothing) -> k
 
 finish : Bool -> Vector (Yaml, Maybe Yaml) -> Yaml
-finish pairs items =
-  if pairs then Yaml.Hash (V.map pairEntry items) else Yaml.Seq (V.map singleItem items)
+finish pairs items
+  | pairs = Yaml.Hash (V.map pairEntry items)
+  | otherwise = Yaml.Seq (V.map singleItem items)
 
 isOpen : Char -> Bool
 isOpen c = c == '[' or c == '{'
@@ -877,10 +876,9 @@ shuts s = V.len (V.filter isShut (V.fromArray (stringToChars s)))
 
 @terminating
 gatherFlow : Vector String -> Int -> String -> (String, Int)
-gatherFlow r k text =
-  if opens text <= shuts text or k >= V.len r
-    then (text, k)
-    else gatherFlow r (k + 1) (text ++ "\n" ++ lineAt r k)
+gatherFlow r k text
+  | opens text <= shuts text or k >= V.len r = (text, k)
+  | otherwise = gatherFlow r (k + 1) (text ++ "\n" ++ lineAt r k)
 
 -- A flow collection starting at byte `at` of line `i`, perhaps over several
 -- lines: its value and the next line.
@@ -1003,7 +1001,9 @@ readMap : Vector String -> Int -> Int -> (Yaml, Int)
 readMap r i column = mapLoop r column i V.empty
 
 dropCr : String -> String
-dropCr l = if S.endsWith "\r" l then S.take l (stringByteLength l - 1) else l
+dropCr l
+  | S.endsWith "\r" l = S.take l (stringByteLength l - 1)
+  | otherwise = l
 
 -- The one document in `text`, or `Nothing` if there is not exactly one.
 @pub

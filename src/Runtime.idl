@@ -148,32 +148,22 @@ configUpdateText config =
         Nothing -> "auto"
 
 parseOutput : String -> Result String OutputBehavior
-parseOutput t =
-  if t == "diff"
-    then Ok OutputBehavior.Diff
-    else if t == "summary"
-      then Ok OutputBehavior.Summary
-      else if t == "minimal"
-        then Ok OutputBehavior.Minimal
-        else if t == "none"
-          then Ok OutputBehavior.Quiet
-          else Err "invalid value for env var 'INSTA_OUTPUT'"
+parseOutput t
+  | t == "diff" = Ok OutputBehavior.Diff
+  | t == "summary" = Ok OutputBehavior.Summary
+  | t == "minimal" = Ok OutputBehavior.Minimal
+  | t == "none" = Ok OutputBehavior.Quiet
+  | otherwise = Err "invalid value for env var 'INSTA_OUTPUT'"
 
 parseUpdate : String -> Result String SnapshotUpdate
-parseUpdate t =
-  if t == "auto"
-    then Ok SnapshotUpdate.Auto
-    else if t == "always" or t == "1"
-      then Ok SnapshotUpdate.Always
-      else if t == "new"
-        then Ok SnapshotUpdate.New
-        else if t == "unseen"
-          then Ok SnapshotUpdate.Unseen
-          else if t == "no"
-            then Ok SnapshotUpdate.No
-            else if t == "force"
-              then Ok SnapshotUpdate.Force
-              else Err "invalid value for env var 'INSTA_UPDATE'"
+parseUpdate t
+  | t == "auto" = Ok SnapshotUpdate.Auto
+  | t == "always" or t == "1" = Ok SnapshotUpdate.Always
+  | t == "new" = Ok SnapshotUpdate.New
+  | t == "unseen" = Ok SnapshotUpdate.Unseen
+  | t == "no" = Ok SnapshotUpdate.No
+  | t == "force" = Ok SnapshotUpdate.Force
+  | otherwise = Err "invalid value for env var 'INSTA_UPDATE'"
 
 -- The configuration for `workspace`: `.config/insta.yaml`, `insta.yaml` or
 -- `.insta.yaml`, whichever comes first, with the environment over it.
@@ -367,10 +357,10 @@ withStopHint v s = { s | stopHint = v }
 -- working directory the original ran in. Messages keep the path as given.
 @pub
 onDisk : String -> String ! Process
-onDisk path =
-  if S.startsWith "/" path
-    then path
-    else case getEnv "PWD" of
+onDisk path
+  | S.startsWith "/" path = path
+  | otherwise =
+    case getEnv "PWD" of
       Just dir ->
         if path == "" or path == "."
           then dir
@@ -378,10 +368,10 @@ onDisk path =
       Nothing -> path
 
 joinPath : String -> String -> String
-joinPath base rest =
-  if base == "" or base == "." or S.startsWith "/" rest
-    then rest
-    else if S.endsWith "/" base then base ++ rest else base ++ "/" ++ rest
+joinPath base rest
+  | base == "" or base == "." or S.startsWith "/" rest = rest
+  | S.endsWith "/" base = base ++ rest
+  | otherwise = base ++ "/" ++ rest
 
 parentOf : String -> String
 parentOf path =
@@ -431,15 +421,21 @@ pendingPath workspace path =
     Nothing -> path
 
 newPath : String -> String
-newPath path = if S.endsWith ".snap" path then path ++ ".new" else path ++ ".snap.new"
+newPath path
+  | S.endsWith ".snap" path = path ++ ".new"
+  | otherwise = path ++ ".snap.new"
 
 -- --- asserting -----------------------------------------------------------------------------
 
 say : ToolConfig -> String -> () ! Console
-say c line = if ToolConfig.cfgOutput c == OutputBehavior.Quiet then () else putStr (line ++ "\n")
+say c line
+  | ToolConfig.cfgOutput c == OutputBehavior.Quiet = ()
+  | otherwise = putStr (line ++ "\n")
 
 styled : Settings -> String -> String -> String
-styled s code text = if Settings.colors s then "\x1B[${code}m${text}\x1B[0m" else text
+styled s code text
+  | Settings.colors s = "\x1B[${code}m${text}\x1B[0m"
+  | otherwise = text
 
 writeSnapshot : String -> String -> Result String () ! {Fs, Process}
 writeSnapshot path text =
@@ -490,10 +486,9 @@ update s c file n =
 
 @terminating
 hexFrom : Int -> String -> String
-hexFrom m acc =
-  if m == 0
-    then acc
-    else hexFrom (m / 16) (stringSlice "0123456789ABCDEF" (m % 16) (m % 16 + 1) ++ acc)
+hexFrom m acc
+  | m == 0 = acc
+  | otherwise = hexFrom (m / 16) (stringSlice "0123456789ABCDEF" (m % 16) (m % 16 + 1) ++ acc)
 
 -- `n` as 8 hex digits.
 hex8 : Int -> String
@@ -544,7 +539,9 @@ report s c old n file =
     _ -> ()
 
 hint : Settings -> String -> String
-hint s text = if Settings.colors s then "\x1B[2m${text}\x1B[0m" else text
+hint s text
+  | Settings.colors s = "\x1B[2m${text}\x1B[0m"
+  | otherwise = text
 
 finish : Settings -> ToolConfig -> Maybe String -> UpdateBehavior -> () ! {Console, Test}
 finish s c name behavior =
@@ -585,9 +582,9 @@ legacyWarning file =
   "A snapshot uses a legacy snapshot format; please update it to the new format with `cargo insta test --force-update-snapshots --accept`.\nSnapshot is at: ${file}\n"
 
 readOld : Settings -> String -> Maybe Snapshot ! {Fs, Process, Console}
-readOld s file =
-  if exists (onDisk file)
-    then case readToString (onDisk file) of
+readOld s file
+  | exists (onDisk file) =
+    case readToString (onDisk file) of
       Ok text ->
         let
           warned = if isLegacySnapshot text then putStr (legacyWarning file) else ()
@@ -600,13 +597,12 @@ readOld s file =
               said = putStr ("${warning}: ${failed}: ${file}\n  Error: ${e}\n")
             in Nothing
       Err _ -> Nothing
-    else Nothing
+  | otherwise = Nothing
 
 passesFor : ToolConfig -> Snapshot -> Snapshot -> Bool
-passesFor c o n =
-  if ToolConfig.cfgFullMatch c
-    then snapshotsMatchFully o n
-    else matches (snapshotContents o) (snapshotContents n)
+passesFor c o n
+  | ToolConfig.cfgFullMatch c = snapshotsMatchFully o n
+  | otherwise = matches (snapshotContents o) (snapshotContents n)
 
 -- Asserts that `value` matches the snapshot `name`, as `settings` place it.
 -- `expression` is recorded as what was snapshotted.

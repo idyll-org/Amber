@@ -36,8 +36,9 @@ yellow : Style -> Style
 yellow s = { s | color = Just 3 }
 
 addAttr : Int -> Style -> Style
-addAttr code s =
-  if V.elem code (Style.attrs s) then s else { s | attrs = V.pushBack (Style.attrs s) code }
+addAttr code s
+  | V.elem code (Style.attrs s) = s
+  | otherwise = { s | attrs = V.pushBack (Style.attrs s) code }
 
 bold : Style -> Style
 bold s = addAttr 1 s
@@ -57,10 +58,10 @@ isNothingInt m =
 -- `text` in `style`, if colours are on: the colour, the attributes in their
 -- order, the text, and a reset.
 paint : Bool -> Style -> String -> String
-paint colors style text =
-  if not colors or (isNothingInt (Style.color style) and V.isEmpty (Style.attrs style))
-    then text
-    else let
+paint colors style text
+  | not colors or (isNothingInt (Style.color style) and V.isEmpty (Style.attrs style)) = text
+  | otherwise =
+    let
       color =
         case Style.color style of
           Just n -> "\x1B[${30 + n}m"
@@ -85,7 +86,9 @@ center width fill text =
   in if pad <= 0 then text else S.repeat fill (pad / 2) ++ text ++ S.repeat fill (pad - pad / 2)
 
 sat : Int -> Int -> Int
-sat a b = if a > b then a - b else 0
+sat a b
+  | a > b = a - b
+  | otherwise = 0
 
 -- --- the printer ---------------------------------------------------------------------------
 
@@ -169,10 +172,10 @@ withSourceExists : Bool -> Printer -> Printer
 withSourceExists b p = { p | sourceExists = b }
 
 joinPath : String -> String -> String
-joinPath base rest =
-  if base == "" or S.startsWith "/" rest
-    then rest
-    else if S.endsWith "/" base then base ++ rest else base ++ "/" ++ rest
+joinPath base rest
+  | base == "" or S.startsWith "/" rest = rest
+  | S.endsWith "/" base = base ++ rest
+  | otherwise = base ++ "/" ++ rest
 
 -- `path` without `base` in front, if it is under `base`.
 stripBase : String -> String -> Maybe String
@@ -184,16 +187,15 @@ stripBase base path =
     else if S.startsWith prefix path then Just (S.drop path (stringByteLength prefix)) else Nothing
 
 lexicalStep : Bool -> Vector String -> String -> Vector String
-lexicalStep absolute acc part =
-  if part == "" or part == "."
-    then acc
-    else if part == ".."
-      then let
-        atTop = V.isEmpty acc or V.getOr "" acc (V.len acc - 1) == ".."
-      in if not atTop
-        then V.take acc (V.len acc - 1)
-        else if absolute then acc else V.pushBack acc part
-      else V.pushBack acc part
+lexicalStep absolute acc part
+  | part == "" or part == "." = acc
+  | part == ".." =
+    let
+      atTop = V.isEmpty acc or V.getOr "" acc (V.len acc - 1) == ".."
+    in if not atTop
+      then V.take acc (V.len acc - 1)
+      else if absolute then acc else V.pushBack acc part
+  | otherwise = V.pushBack acc part
 
 -- `path` with `.` and `..` resolved as far as they go.
 lexical : String -> String
@@ -306,26 +308,25 @@ snapshotBody p =
   ])
 
 trailingNewline : String -> String
-trailingNewline s =
-  if S.endsWith "\r\n" s
-    then "\r\n"
-    else if S.endsWith "\r" s then "\r" else if S.endsWith "\n" s then "\n" else ""
+trailingNewline s
+  | S.endsWith "\r\n" s = "\r\n"
+  | S.endsWith "\r" s = "\r"
+  | S.endsWith "\n" s = "\n"
+  | otherwise = ""
 
 codeAt : Array Char -> Int -> Int
 codeAt cs k = charCode (arrayGetOr ' ' cs k)
 
 @terminating
 newlinesFrom : Array Char -> Int -> Int -> Bool -> Bool -> Bool -> (Bool, Bool, Bool)
-newlinesFrom cs n k cr crlf lf =
-  if k >= n
-    then (cr, crlf, lf)
-    else if codeAt cs k == 13
-      then (if k + 1 < n and codeAt cs (k + 1) == 10
-        then newlinesFrom cs n (k + 2) cr True lf
-        else newlinesFrom cs n (k + 1) True crlf lf)
-      else if codeAt cs k == 10
-        then newlinesFrom cs n (k + 1) cr crlf True
-        else newlinesFrom cs n (k + 1) cr crlf lf
+newlinesFrom cs n k cr crlf lf
+  | k >= n = (cr, crlf, lf)
+  | codeAt cs k == 13 =
+    if k + 1 < n and codeAt cs (k + 1) == 10
+      then newlinesFrom cs n (k + 2) cr True lf
+      else newlinesFrom cs n (k + 1) True crlf lf
+  | codeAt cs k == 10 = newlinesFrom cs n (k + 1) cr crlf True
+  | otherwise = newlinesFrom cs n (k + 1) cr crlf lf
 
 -- Which kinds of line ending `s` has: lone CR, CRLF, lone LF. A CR counts as
 -- lone when it is followed by anything but LF, or ends the text.
@@ -333,14 +334,16 @@ detectNewlines : String -> (Bool, Bool, Bool)
 detectNewlines s = let cs = stringToChars s in newlinesFrom cs (arrayLen cs) 0 False False False
 
 countTrue : Bool -> Int
-countTrue b = if b then 1 else 0
+countTrue b
+  | b = 1
+  | otherwise = 0
 
 -- Whether line endings are part of the difference, and so shown.
 newlinesMatter : String -> String -> Bool
-newlinesMatter left right =
-  if trailingNewline left != trailingNewline right
-    then True
-    else case detectNewlines left of
+newlinesMatter left right
+  | trailingNewline left != trailingNewline right = True
+  | otherwise =
+    case detectNewlines left of
       (cr1, crlf1, lf1) ->
         case detectNewlines right of
           (cr2, crlf2, lf2) ->
@@ -351,10 +354,10 @@ replaceAll from to text = S.join to (S.split from text)
 
 -- Invisible characters made visible.
 renderInvisible : String -> Bool -> String
-renderInvisible s newlines =
-  if newlines or S.contains "\x1B" s or S.contains "\x07" s or S.contains "\x08" s or S.contains "\x7F" s
-    then replaceAll "\x7F" "␡" (replaceAll "\x1B" "␛" (replaceAll "\x08" "␈" (replaceAll "\x07" "␇" (replaceAll "␍\r␊\n" "␍␊\r\n" (replaceAll "\n" "␊\n" (replaceAll "\r" "␍\r" s))))))
-    else s
+renderInvisible s newlines
+  | newlines or S.contains "\x1B" s or S.contains "\x07" s or S.contains "\x08" s or S.contains "\x7F" s =
+    replaceAll "\x7F" "␡" (replaceAll "\x1B" "␛" (replaceAll "\x08" "␈" (replaceAll "\x07" "␇" (replaceAll "␍\r␊\n" "␍␊\r\n" (replaceAll "\n" "␊\n" (replaceAll "\r" "␍\r" s))))))
+  | otherwise = s
 
 orZero : Maybe Int -> Int
 orZero m =

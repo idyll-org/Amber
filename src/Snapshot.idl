@@ -37,16 +37,18 @@ contentsKind : Contents -> TextKind
 contentsKind c = Contents.kind c
 
 dropCr : String -> String
-dropCr l = if S.endsWith "\r" l then S.take l (stringByteLength l - 1) else l
+dropCr l
+  | S.endsWith "\r" l = S.take l (stringByteLength l - 1)
+  | otherwise = l
 
 -- Rust's `str::lines`: split at `\n`, a `\r` before one dropped, and no empty
 -- line after a final newline.
 @pub
 rustLines : String -> Vector String
-rustLines s =
-  if s == ""
-    then V.empty
-    else let
+rustLines s
+  | s == "" = V.empty
+  | otherwise =
+    let
       parts = V.fromList (S.split "\n" s)
       kept = if S.endsWith "\n" s then V.take parts (V.len parts - 1) else parts
     in V.map dropCr kept
@@ -59,13 +61,15 @@ isRustWhitespace c =
 
 @terminating
 trimEndAt : Array Char -> Int -> Int
-trimEndAt cs n =
-  if n > 0 and isRustWhitespace (arrayGetOr ' ' cs (n - 1)) then trimEndAt cs (n - 1) else n
+trimEndAt cs n
+  | n > 0 and isRustWhitespace (arrayGetOr ' ' cs (n - 1)) = trimEndAt cs (n - 1)
+  | otherwise = n
 
 @terminating
 trimStartAt : Array Char -> Int -> Int
-trimStartAt cs n =
-  if n < arrayLen cs and isRustWhitespace (arrayGetOr ' ' cs n) then trimStartAt cs (n + 1) else n
+trimStartAt cs n
+  | n < arrayLen cs and isRustWhitespace (arrayGetOr ' ' cs n) = trimStartAt cs (n + 1)
+  | otherwise = n
 
 -- Rust's `trim_end`, `trim_start` and `trim`, on Unicode whitespace.
 @pub
@@ -86,7 +90,9 @@ isBlankByte line i = let b = stringByteAt line i in b == 32 or b == 9
 
 @terminating
 blankFrom : String -> Int -> Int -> Int
-blankFrom line n i = if i < n and isBlankByte line i then blankFrom line n (i + 1) else i
+blankFrom line n i
+  | i < n and isBlankByte line i = blankFrom line n (i + 1)
+  | otherwise = i
 
 -- Horizontal whitespace at the start of `line`.
 leadingSpace : String -> String
@@ -113,15 +119,17 @@ countLines : String -> Int
 countLines s = V.len (rustLines s)
 
 dropUpTo : Int -> String -> String
-dropUpTo cut l = if stringByteLength l >= cut then S.drop l cut else ""
+dropUpTo cut l
+  | stringByteLength l >= cut = S.drop l cut
+  | otherwise = ""
 
 -- An inline snapshot's text with its common indentation taken off.
 @pub
 normalizeInline : String -> String
-normalizeInline snapshot =
-  if countLines (trimEnd snapshot) <= 1
-    then trimEnd snapshot
-    else let
+normalizeInline snapshot
+  | countLines (trimEnd snapshot) <= 1 = trimEnd snapshot
+  | otherwise =
+    let
       cut = stringByteLength (minIndentation snapshot)
     in S.join "\n" (V.toList (V.map (dropUpTo cut) (rustLines snapshot)))
 
@@ -172,10 +180,10 @@ legacyFrom lines indentation j acc =
 -- each line after a `⋮`.
 @pub
 legacyInlineNormalize : String -> String
-legacyInlineNormalize frozen =
-  if not (S.startsWith "⋮" (trimStart frozen))
-    then frozen
-    else let
+legacyInlineNormalize frozen
+  | not (S.startsWith "⋮" (trimStart frozen)) = frozen
+  | otherwise =
+    let
       lines = rustLines frozen
     in case V.find (\k -> trimStart (V.getOr "" lines k) != "") (V.range 0 (V.len lines)) of
       Nothing -> ""
@@ -191,8 +199,9 @@ legacyInlineNormalize frozen =
 
 @terminating
 trimLeadingNewlines : String -> String
-trimLeadingNewlines s =
-  if S.startsWith "\n" s or S.startsWith "\r" s then trimLeadingNewlines (S.drop s 1) else s
+trimLeadingNewlines s
+  | S.startsWith "\n" s or S.startsWith "\r" s = trimLeadingNewlines (S.drop s 1)
+  | otherwise = s
 
 legacyForm : Contents -> String
 legacyForm c =
@@ -235,10 +244,11 @@ needsEscapedFormat text = V.any mustEscape (V.fromArray (stringToChars text))
 -- it is, and several with the first, empty, line dropped.
 @pub
 fromInlineLiteral : String -> Contents
-fromInlineLiteral literal =
-  if countLines (trimEnd literal) <= 1 or needsEscapedFormat literal
-    then contents (trimEnd literal) TextKind.Inline
-    else let
+fromInlineLiteral literal
+  | countLines (trimEnd literal) <= 1 or needsEscapedFormat literal =
+    contents (trimEnd literal) TextKind.Inline
+  | otherwise =
+    let
       lines = rustLines literal
       first = V.getOr "" lines 0
       text =
@@ -249,7 +259,9 @@ fromInlineLiteral literal =
 
 @terminating
 hashesFrom : String -> Int -> Int -> Int
-hashesFrom p n i = if i < n and stringByteAt p i == 35 then hashesFrom p n (i + 1) else i
+hashesFrom p n i
+  | i < n and stringByteAt p i == 35 = hashesFrom p n (i + 1)
+  | otherwise = i
 
 moreHashes : Int -> String -> Int
 moreHashes best p = let h = hashesFrom p (stringByteLength p) 0 + 1 in if h > best then h else best
@@ -282,13 +294,14 @@ toInline indentation c =
 
 @terminating
 hexFrom : Int -> String -> String
-hexFrom m acc =
-  if m == 0
-    then acc
-    else hexFrom (m / 16) (stringSlice "0123456789abcdef" (m % 16) (m % 16 + 1) ++ acc)
+hexFrom m acc
+  | m == 0 = acc
+  | otherwise = hexFrom (m / 16) (stringSlice "0123456789abcdef" (m % 16) (m % 16 + 1) ++ acc)
 
 hex : Int -> String
-hex n = if n == 0 then "0" else hexFrom n ""
+hex n
+  | n == 0 = "0"
+  | otherwise = hexFrom n ""
 
 debugChar : Char -> String
 debugChar c =

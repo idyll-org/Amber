@@ -22,8 +22,9 @@ use Amber.Runtime.*
 
 @terminating
 numFrom : String -> Int -> Int -> Int -> Int -> Int
-numFrom src i n k acc =
-  if k >= n then acc else numFrom src i n (k + 1) (acc * 64 + (stringByteAt src (i + k) - 48))
+numFrom src i n k acc
+  | k >= n = acc
+  | otherwise = numFrom src i n (k + 1) (acc * 64 + (stringByteAt src (i + k) - 48))
 
 -- A base-64 number of `n` digits at `i`, and where the next field starts.
 num : String -> Int -> Int -> (Int, Int)
@@ -40,10 +41,9 @@ flag src i = case num src i 1 of (n, next) -> (n == 1, next)
 -- an `Int` reads.
 @terminating
 decimalFrom : String -> Int -> Int -> Int
-decimalFrom body k acc =
-  if k >= stringByteLength body
-    then acc
-    else decimalFrom body (k + 1) (acc * 10 - (stringByteAt body k - 48))
+decimalFrom body k acc
+  | k >= stringByteLength body = acc
+  | otherwise = decimalFrom body (k + 1) (acc * 10 - (stringByteAt body k - 48))
 
 decimal : String -> Int
 decimal s =
@@ -54,24 +54,23 @@ decimal s =
 
 @terminating
 strsFrom : String -> Int -> Int -> Int -> Vector String -> (Vector String, Int)
-strsFrom src count k at acc =
-  if k >= count
-    then (acc, at)
-    else case str src at of (s, next) -> strsFrom src count (k + 1) next (V.pushBack acc s)
+strsFrom src count k at acc
+  | k >= count = (acc, at)
+  | otherwise = case str src at of (s, next) -> strsFrom src count (k + 1) next (V.pushBack acc s)
 
 @terminating
 yamlsFrom : String -> Int -> Int -> Int -> Vector Yaml -> (Vector Yaml, Int)
-yamlsFrom src count k at acc =
-  if k >= count
-    then (acc, at)
-    else case readYaml src at of (y, next) -> yamlsFrom src count (k + 1) next (V.pushBack acc y)
+yamlsFrom src count k at acc
+  | k >= count = (acc, at)
+  | otherwise =
+    case readYaml src at of (y, next) -> yamlsFrom src count (k + 1) next (V.pushBack acc y)
 
 @terminating
 entriesFrom : String -> Int -> Int -> Int -> Vector (Yaml, Yaml) -> (Vector (Yaml, Yaml), Int)
-entriesFrom src count k at acc =
-  if k >= count
-    then (acc, at)
-    else case str src at of
+entriesFrom src count k at acc
+  | k >= count = (acc, at)
+  | otherwise =
+    case str src at of
       (key, afterKey) ->
         case readYaml src afterKey of
           (v, afterValue) ->
@@ -104,13 +103,14 @@ readYaml src i =
 
 @terminating
 hexFrom : Int -> String -> String
-hexFrom m acc =
-  if m == 0
-    then acc
-    else hexFrom (m / 16) (stringSlice "0123456789abcdef" (m % 16) (m % 16 + 1) ++ acc)
+hexFrom m acc
+  | m == 0 = acc
+  | otherwise = hexFrom (m / 16) (stringSlice "0123456789abcdef" (m % 16) (m % 16 + 1) ++ acc)
 
 hex : Int -> String
-hex n = if n == 0 then "0" else hexFrom n ""
+hex n
+  | n == 0 = "0"
+  | otherwise = hexFrom n ""
 
 debugChar : Char -> String
 debugChar c =
@@ -188,10 +188,9 @@ report path text =
 -- The crate names the file it failed to parse by its whole path; the port is
 -- given only its name.
 normalizeLine : String -> String
-normalizeLine l =
-  if S.startsWith "Failed parsing the YAML from" l
-    then "Failed parsing the YAML"
-    else S.join "<file>" (S.split "\"" l)
+normalizeLine l
+  | S.startsWith "Failed parsing the YAML from" l = "Failed parsing the YAML"
+  | otherwise = S.join "<file>" (S.split "\"" l)
 
 -- Kind 1: snapshot files read back.
 fileCase : String -> Int -> (Vector String, Vector String, Int)
@@ -207,10 +206,14 @@ fileCase src i =
                   (V.map normalizeLine want, V.map normalizeLine (report name text), next)
 
 bit : Bool -> String
-bit b = if b then "1" else "0"
+bit b
+  | b = "1"
+  | otherwise = "0"
 
 kindOf : Bool -> TextKind
-kindOf k = if k then TextKind.Inline else TextKind.File
+kindOf k
+  | k = TextKind.Inline
+  | otherwise = TextKind.File
 
 -- Kind 2: contents compared, and written as inline literals.
 contentsCase : String -> Int -> (Vector String, Vector String, Int)
@@ -274,30 +277,32 @@ setAll env k =
     Just (name, value) -> let r = setEnv name value in setAll env (k + 1)
 
 readOr : String -> String ! Fs
-readOr path =
-  if exists path
-    then case readToString path of
+readOr path
+  | exists path =
+    case readToString path of
       Ok t -> t
       Err _ -> "<none>"
-    else "<none>"
+  | otherwise = "<none>"
 
 @terminating
 pairsFrom : String -> Int -> Int -> Int -> Vector (String, String) -> (Vector (String, String), Int)
-pairsFrom src count k at acc =
-  if k >= count
-    then (acc, at)
-    else case str src at of
+pairsFrom src count k at acc
+  | k >= count = (acc, at)
+  | otherwise =
+    case str src at of
       (key, afterKey) ->
         case str src afterKey of
           (v, afterValue) -> pairsFrom src count (k + 1) afterValue (V.pushBack acc (key, v))
 
 maybeStr : String -> Bool -> Int -> (Maybe String, Int)
-maybeStr src present at =
-  if present then (case str src at of (d, n) -> (Just d, n)) else (Nothing, at)
+maybeStr src present at
+  | present = case str src at of (d, n) -> (Just d, n)
+  | otherwise = (Nothing, at)
 
 maybeYaml : String -> Bool -> Int -> (Maybe Yaml, Int)
-maybeYaml src present at =
-  if present then (case readYaml src at of (y, n) -> (Just y, n)) else (Nothing, at)
+maybeYaml src present at
+  | present = case readYaml src at of (y, n) -> (Just y, n)
+  | otherwise = (Nothing, at)
 
 printedOf : ((Bool, String), String) -> String
 printedOf ran =
@@ -376,10 +381,10 @@ check
   -> Int
   -> Vector (Int, Vector String, Vector String)
   -> (Int, Vector (Int, Vector String, Vector String)) ! {Fs, Process, Console}
-check src i n bad =
-  if i >= stringByteLength src
-    then (n, bad)
-    else case runCase src i of
+check src i n bad
+  | i >= stringByteLength src = (n, bad)
+  | otherwise =
+    case runCase src i of
       (want, got, next) ->
         check src next (n + 1) (if want == got then bad else V.pushBack bad (n, want, got))
 

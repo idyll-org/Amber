@@ -179,12 +179,12 @@ joinPath base rest
 
 -- `path` without `base` in front, if it is under `base`.
 stripBase : String -> String -> Maybe String
-stripBase base path =
-  let
+stripBase base path
+  | path == base = Just ""
+  | S.startsWith prefix path = Just (S.drop path (stringByteLength prefix))
+  | otherwise = Nothing
+  where
     prefix = if S.endsWith "/" base then base else base ++ "/"
-  in if path == base
-    then Just ""
-    else if S.startsWith prefix path then Just (S.drop path (stringByteLength prefix)) else Nothing
 
 lexicalStep : Bool -> Vector String -> String -> Vector String
 lexicalStep absolute acc part

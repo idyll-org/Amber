@@ -304,20 +304,17 @@ hex n
   | otherwise = hexFrom n ""
 
 debugChar : Char -> String
-debugChar c =
-  let
+debugChar c
+  | cp == 0 = "\\0"
+  | cp == 9 = "\\t"
+  | cp == 10 = "\\n"
+  | cp == 13 = "\\r"
+  | cp == 34 = "\\\""
+  | cp == 92 = "\\\\"
+  | isControl c = "\\u{${hex cp}}"
+  | otherwise = charText c
+  where
     cp = charCode c
-  in if cp == 0
-    then "\\0"
-    else if cp == 9
-      then "\\t"
-      else if cp == 10
-        then "\\n"
-        else if cp == 13
-          then "\\r"
-          else if cp == 34
-            then "\\\""
-            else if cp == 92 then "\\\\" else if isControl c then "\\u{${hex cp}}" else charText c
 
 -- `text` as Rust's `{:?}` writes a string, for the characters an escaped
 -- inline snapshot can hold.

@@ -494,22 +494,17 @@ hex8 : Int -> String
 hex8 n = let h = hexFrom n "" in S.repeat "0" (8 - stringByteLength h) ++ h
 
 literalChar : Char -> String
-literalChar c =
-  let
+literalChar c
+  | cp == 34 = "\\\""
+  | cp == 92 = "\\\\"
+  | cp == 36 = "\\$"
+  | cp == 10 = "\\n"
+  | cp == 13 = "\\r"
+  | cp == 9 = "\\t"
+  | cp < 32 or cp == 127 = "\\U${hex8 cp}"
+  | otherwise = charText c
+  where
     cp = charCode c
-  in if cp == 34
-    then "\\\""
-    else if cp == 92
-      then "\\\\"
-      else if cp == 36
-        then "\\$"
-        else if cp == 10
-          then "\\n"
-          else if cp == 13
-            then "\\r"
-            else if cp == 9
-              then "\\t"
-              else if cp < 32 or cp == 127 then "\\U${hex8 cp}" else charText c
 
 -- `text` as an Idyll string literal, for pasting into a test.
 @pub

@@ -360,27 +360,20 @@ isJustInt m =
 -- A plain scalar as the loader resolves it.
 @pub
 resolvePlain : String -> Yaml
-resolvePlain v =
-  let
+resolvePlain v
+  | hex = Yaml.Integer (orZero (radixValue 16 (S.drop v 2)))
+  | octal = Yaml.Integer (orZero (radixValue 8 (S.drop v 2)))
+  | S.startsWith "+" v and parsesAsInt (S.drop v 1) and not (startsWithAny "+-" (S.drop v 1)) =
+    Yaml.Integer (decimalValue (S.drop v 1))
+  | v == "~" or v == "null" = Yaml.Null
+  | v == "true" = Yaml.Boolean True
+  | v == "false" = Yaml.Boolean False
+  | parsesAsInt v = Yaml.Integer (decimalValue v)
+  | elemString v specialFloats or parsesAsFloat v = Yaml.Real v
+  | otherwise = Yaml.Str v
+  where
     hex = S.startsWith "0x" v and isJustInt (radixValue 16 (S.drop v 2))
     octal = S.startsWith "0o" v and isJustInt (radixValue 8 (S.drop v 2))
-  in if hex
-    then Yaml.Integer (orZero (radixValue 16 (S.drop v 2)))
-    else if octal
-      then Yaml.Integer (orZero (radixValue 8 (S.drop v 2)))
-      else if S.startsWith "+" v and parsesAsInt (S.drop v 1) and not (startsWithAny "+-" (S.drop v 1))
-        then Yaml.Integer (decimalValue (S.drop v 1))
-        else if v == "~" or v == "null"
-          then Yaml.Null
-          else if v == "true"
-            then Yaml.Boolean True
-            else if v == "false"
-              then Yaml.Boolean False
-              else if parsesAsInt v
-                then Yaml.Integer (decimalValue v)
-                else if elemString v specialFloats or parsesAsFloat v
-                  then Yaml.Real v
-                  else Yaml.Str v
 
 orZero : Maybe Int -> Int
 orZero m =
@@ -495,11 +488,9 @@ plainColon content n i
 -- `key: value` or `key:`.
 @terminating
 keyColon : String -> Maybe Int
-keyColon content =
-  let
-    n = stringByteLength content
-  in if S.startsWith "\"" content or S.startsWith "'" content
-    then case quotedEnd content 0 of
+keyColon content
+  | S.startsWith "\"" content or S.startsWith "'" content =
+    case quotedEnd content 0 of
       Just close ->
         let
           at = skipSpaces content n (close + 1)
@@ -507,9 +498,10 @@ keyColon content =
           then Just at
           else Nothing
       Nothing -> Nothing
-    else if S.startsWith "- " content or content == "-" or S.startsWith "#" content
-      then Nothing
-      else plainColon content n 0
+  | S.startsWith "- " content or content == "-" or S.startsWith "#" content = Nothing
+  | otherwise = plainColon content n 0
+  where
+    n = stringByteLength content
 
 isNothingInt : Maybe Int -> Bool
 isNothingInt m =
@@ -539,14 +531,12 @@ quotedEnd : String -> Int -> Maybe Int
 quotedEnd text from = quotedFrom text (stringByteLength text) (byteAt text from) (from + 1)
 
 keyValue : String -> Yaml
-keyValue text =
-  let
+keyValue text
+  | S.startsWith "\"" t = Yaml.Str (decodeDouble (S.take (S.drop t 1) (stringByteLength t - 2)))
+  | S.startsWith "'" t = Yaml.Str (decodeSingle (S.take (S.drop t 1) (stringByteLength t - 2)))
+  | otherwise = resolvePlain t
+  where
     t = trimSpaces text
-  in if S.startsWith "\"" t
-    then Yaml.Str (decodeDouble (S.take (S.drop t 1) (stringByteLength t - 2)))
-    else if S.startsWith "'" t
-      then Yaml.Str (decodeSingle (S.take (S.drop t 1) (stringByteLength t - 2)))
-      else resolvePlain t
 
 -- --- scalars ------------------------------------------------------------------------------
 
@@ -790,25 +780,22 @@ plainEnd text n i
 -- after it.
 @terminating
 flowNode : String -> Int -> (Yaml, Int)
-flowNode text at =
-  let
+flowNode text at
+  | c == "[" = flowItems text (start + 1) "]" False
+  | c == "{" = flowItems text (start + 1) "}" True
+  | c == "\"" or c == "'" =
+    case quotedEnd text start of
+      Just close ->
+        let
+          body = stringSlice text (start + 1) close
+        in (Yaml.Str (if c == "\"" then decodeDouble body else decodeSingle body), close + 1)
+      Nothing -> (Yaml.Str (S.drop text start), n)
+  | otherwise =
+    let stop = plainEnd text n start in (resolvePlain (S.trim (stringSlice text start stop)), stop)
+  where
     n = stringByteLength text
     start = skipFlowSpace text n at
     c = if start < n then stringSlice text start (start + 1) else ""
-  in if c == "["
-    then flowItems text (start + 1) "]" False
-    else if c == "{"
-      then flowItems text (start + 1) "}" True
-      else if c == "\"" or c == "'"
-        then case quotedEnd text start of
-          Just close ->
-            let
-              body = stringSlice text (start + 1) close
-            in (Yaml.Str (if c == "\"" then decodeDouble body else decodeSingle body), close + 1)
-          Nothing -> (Yaml.Str (S.drop text start), n)
-        else let
-          stop = plainEnd text n start
-        in (resolvePlain (S.trim (stringSlice text start stop)), stop)
 
 isSeparator : String -> Int -> Bool
 isSeparator text i = byteAt text i == 32 or byteAt text i == 10 or byteAt text i == 44
@@ -821,22 +808,21 @@ skipSeparators text n i
 
 @terminating
 flowLoop : String -> Int -> String -> Bool -> Int -> Vector (Yaml, Maybe Yaml) -> (Yaml, Int)
-flowLoop text n close pairs i items =
-  let
+flowLoop text n close pairs i items
+  | j >= n = (finish pairs items, n)
+  | stringSlice text j (j + 1) == close = (finish pairs items, j + 1)
+  | otherwise =
+    case flowNode text j of
+      (key, afterKey) ->
+        let
+          k = skip0 text afterKey
+        in if k < n and stringSlice text k (k + 1) == ":"
+          then case flowNode text (k + 1) of
+            (value, afterValue) ->
+              flowLoop text n close pairs afterValue (V.pushBack items (key, Just value))
+          else flowLoop text n close pairs afterKey (V.pushBack items (key, Nothing))
+  where
     j = skipSeparators text n i
-  in if j >= n
-    then (finish pairs items, n)
-    else if stringSlice text j (j + 1) == close
-      then (finish pairs items, j + 1)
-      else case flowNode text j of
-        (key, afterKey) ->
-          let
-            k = skip0 text afterKey
-          in if k < n and stringSlice text k (k + 1) == ":"
-            then case flowNode text (k + 1) of
-              (value, afterValue) ->
-                flowLoop text n close pairs afterValue (V.pushBack items (key, Just value))
-            else flowLoop text n close pairs afterKey (V.pushBack items (key, Nothing))
 
 @terminating
 flowItems : String -> Int -> String -> Bool -> (Yaml, Int)
@@ -900,18 +886,16 @@ readFlow r i at =
 -- collection at indent `parent`.
 @terminating
 readInline : Vector String -> Int -> Int -> Int -> String -> (Yaml, Int)
-readInline r i column parent text =
-  let
+readInline r i column parent text
+  | S.startsWith "\"" trimmed or S.startsWith "'" trimmed =
+    case readQuoted r i (column + shift) of (value, _, next) -> (Yaml.Str value, next)
+  | S.startsWith "[" trimmed or S.startsWith "{" trimmed = readFlow r i (column + shift)
+  | S.startsWith "|" trimmed or S.startsWith ">" trimmed = readBlock r i parent trimmed
+  | otherwise = readPlain r i parent trimmed
+  where
     t = withoutComment text
     trimmed = S.trim t
     shift = stringByteLength t - stringByteLength (S.trimStart t)
-  in if S.startsWith "\"" trimmed or S.startsWith "'" trimmed
-    then case readQuoted r i (column + shift) of (value, _, next) -> (Yaml.Str value, next)
-    else if S.startsWith "[" trimmed or S.startsWith "{" trimmed
-      then readFlow r i (column + shift)
-      else if S.startsWith "|" trimmed or S.startsWith ">" trimmed
-        then readBlock r i parent trimmed
-        else readPlain r i parent trimmed
 
 isDash : String -> Bool
 isDash content = S.startsWith "- " content or content == "-"

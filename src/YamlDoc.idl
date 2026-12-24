@@ -423,7 +423,10 @@ radixValue radix digits =
   in if body == ""
     then Nothing
     else case radixFrom radix body 0 0 of
-      Just n -> if negative then Just n else if n == minInt then Nothing else Just (0 - n)
+      Just n
+        | negative -> Just n
+        | n == minInt -> Nothing
+        | otherwise -> Just (0 - n)
       Nothing -> Nothing
 
 decimalValue : String -> Int

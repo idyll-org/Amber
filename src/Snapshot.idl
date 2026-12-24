@@ -441,18 +441,14 @@ wrapLine m =
 metaStep : MetaData -> (Yaml, Yaml) -> MetaData
 metaStep m e =
   case e of
-    (Yaml.Str key, v) ->
-      if key == "source"
-        then { m | source = asString v }
-        else if key == "assertion_line"
-          then { m | assertionLine = wrapLine (asNatural v) }
-          else if key == "description"
-            then { m | description = asString v }
-            else if key == "expression"
-              then { m | expression = asString v }
-              else if key == "info"
-                then (if isNull v then m else { m | info = Just v })
-                else if key == "input_file" then { m | inputFile = asString v } else m
+    (Yaml.Str key, v)
+      | key == "source" -> { m | source = asString v }
+      | key == "assertion_line" -> { m | assertionLine = wrapLine (asNatural v) }
+      | key == "description" -> { m | description = asString v }
+      | key == "expression" -> { m | expression = asString v }
+      | key == "info" -> if isNull v then m else { m | info = Just v }
+      | key == "input_file" -> { m | inputFile = asString v }
+      | otherwise -> m
     _ -> m
 
 -- The metadata in a header's YAML, the last of each key counting, as the

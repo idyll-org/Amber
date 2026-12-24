@@ -78,12 +78,11 @@ envFlag : String -> Yaml -> Vector String -> Result String Bool ! Process
 envFlag name config path =
   case getEnv name of
     Nothing -> Ok (maybeBool (resolve path config))
-    Just v ->
-      if v == ""
-        then Ok (maybeBool (resolve path config))
-        else if v == "0"
-          then Ok False
-          else if v == "1" then Ok True else Err "invalid value for env var '${name}'"
+    Just v
+      | v == "" -> Ok (maybeBool (resolve path config))
+      | v == "0" -> Ok False
+      | v == "1" -> Ok True
+      | otherwise -> Err "invalid value for env var '${name}'"
 
 -- The variable's value, unless it is unset or empty.
 envValue : String -> Maybe String ! Process
@@ -361,10 +360,10 @@ onDisk path
   | S.startsWith "/" path = path
   | otherwise =
     case getEnv "PWD" of
-      Just dir ->
-        if path == "" or path == "."
-          then dir
-          else if S.startsWith "./" path then dir ++ S.drop path 1 else dir ++ "/" ++ path
+      Just dir
+        | path == "" or path == "." -> dir
+        | S.startsWith "./" path -> dir ++ S.drop path 1
+        | otherwise -> dir ++ "/" ++ path
       Nothing -> path
 
 joinPath : String -> String -> String
@@ -464,19 +463,19 @@ update s c file n =
         Just _ -> wanted
     shown = "36m\x1B[4"
   in case file of
-    Just f ->
-      if behavior == UpdateBehavior.InPlace
-        then let
+    Just f
+      | behavior == UpdateBehavior.InPlace ->
+        let
           w = writeSnapshot f (serialize (literalBlocks ()) n (forPersistence (snapshotMetadata n)))
           said = say c ("${styled s "32" "updated snapshot"} ${styled s shown f}")
         in behavior
-        else if behavior == UpdateBehavior.NewFile
-          then let
-            target = newPath (pendingPath (Settings.workspace s) f)
-            w = writeSnapshot target (serialize (literalBlocks ()) n (snapshotMetadata n))
-            said = say c ("${styled s "32" "stored new snapshot"} ${styled s shown target}")
-          in behavior
-          else behavior
+      | behavior == UpdateBehavior.NewFile ->
+        let
+          target = newPath (pendingPath (Settings.workspace s) f)
+          w = writeSnapshot target (serialize (literalBlocks ()) n (snapshotMetadata n))
+          said = say c ("${styled s "32" "stored new snapshot"} ${styled s shown target}")
+        in behavior
+      | otherwise -> behavior
     Nothing ->
       if behavior == UpdateBehavior.NewFile
         then let

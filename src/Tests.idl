@@ -47,9 +47,8 @@ decimalFrom body k acc
 
 decimal : String -> Int
 decimal s =
-  let
-    negative = S.startsWith "-" s
-    n = decimalFrom (if negative then S.drop s 1 else s) 0 0
+  let negative = S.startsWith "-" s
+      n = decimalFrom (if negative then S.drop s 1 else s) 0 0
   in if negative then n else 0 - n
 
 @terminating
@@ -157,12 +156,11 @@ report : String -> String -> Vector String
 report path text =
   case parseSnapshot path text of
     Ok s ->
-      let
-        m = snapshotMetadata s
-        info =
-          case metaInfo m of
-            Just y -> S.drop (toYaml y) 4
-            Nothing -> "none"
+      let m = snapshotMetadata s
+          info =
+            case metaInfo m of
+              Just y -> S.drop (toYaml y) 4
+              Nothing -> "none"
       in V.fromList #[
         "ok",
         "name ${debugMaybe (snapshotNameOf s)} module ${debugString (snapshotModule s)}",
@@ -209,23 +207,22 @@ kindOf k
 -- Kind 2: contents compared, and written as inline literals.
 contentsCase : String -> Int -> (Vector String, Vector String, Int)
 contentsCase src i =
-  let
-    a = str src i
-    b = str src (snd a)
-    ka = flag src (snd b)
-    kb = flag src (snd ka)
-    indentation = str src (snd kb)
-    shown = str src (snd indentation)
-    latest = flag src (snd shown)
-    legacy = flag src (snd latest)
-    fully = flag src (snd legacy)
-    inline = str src (snd fully)
-    ca = contents (fst a) (kindOf (fst ka))
-    cb = contents (fst b) (kindOf (fst kb))
-    want =
-      V.fromList #[fst shown, bit (fst latest) ++ bit (fst legacy) ++ bit (fst fully), fst inline]
-    matching = bit (matchesLatest ca cb) ++ bit (matchesLegacy ca cb) ++ bit (matchesFully ca cb)
-    got = V.fromList #[contentsText ca, matching, toInline (fst indentation) ca]
+  let a = str src i
+      b = str src (snd a)
+      ka = flag src (snd b)
+      kb = flag src (snd ka)
+      indentation = str src (snd kb)
+      shown = str src (snd indentation)
+      latest = flag src (snd shown)
+      legacy = flag src (snd latest)
+      fully = flag src (snd legacy)
+      inline = str src (snd fully)
+      ca = contents (fst a) (kindOf (fst ka))
+      cb = contents (fst b) (kindOf (fst kb))
+      want =
+        V.fromList #[fst shown, bit (fst latest) ++ bit (fst legacy) ++ bit (fst fully), fst inline]
+      matching = bit (matchesLatest ca cb) ++ bit (matchesLegacy ca cb) ++ bit (matchesFully ca cb)
+      got = V.fromList #[contentsText ca, matching, toInline (fst indentation) ca]
   in (want, got, snd inline)
 
 -- --- assertions ----------------------------------------------------------------------------
@@ -304,55 +301,59 @@ runAssertion s name expression value = assertSnapshotWith s name (Just expressio
 
 assertionCase : String -> Int -> (Vector String, Vector String, Int) ! {Fs, Process, Console}
 assertionCase src i =
-  let
-    workspace = root () ++ "/target/insta-cases/job"
-    name = str src i
-    modulePath = str src (snd name)
-    suffix = flag src (snd modulePath)
-    described = flag src (snd suffix)
-    description = maybeStr src (fst described) (snd described)
-    omit = flag src (snd description)
-    hasInfo = flag src (snd omit)
-    info = maybeYaml src (fst hasInfo) (snd hasInfo)
-    expression = str src (snd info)
-    line = num src (snd expression) 2
-    value = str src (snd line)
-    hasOld = flag src (snd value)
-    old = maybeStr src (fst hasOld) (snd hasOld)
-    stale = flag src (snd old)
-    sourceExists = flag src (snd stale)
-    envCount = num src (snd sourceExists) 1
-    env = pairsFrom src (fst envCount) 0 (snd envCount) V.empty
-    output = str src (snd env)
-    snapText = str src (snd output)
-    newText = str src (snd snapText)
-    -- Lay out the workspace as the generator did.
-    cleared = removeDirAll workspace
-    made = createDirAll (workspace ++ "/src/snapshots")
-    source =
-      if fst sourceExists then writeString (workspace ++ "/src/lib.rs") "// test\n" else Ok ()
-    modulePathValue = if fst modulePath == "" then Nothing else Just (fst modulePath)
-    suffixValue = if fst suffix then Just "v2" else Nothing
-    placed =
-      withSnapshotSuffix suffixValue (withModulePath modulePathValue (withSourceFile (Just "src/lib.rs") (withWorkspace workspace (settings ()))))
-    file = snapshotFile placed (fst name)
-    wroteOld =
-      case fst old of
-        Just o -> writeString file o
-        Nothing -> Ok ()
-    wroteStale = if fst stale then writeString (file ++ ".new") "stale" else Ok ()
-    -- The environment, and nothing else of insta's.
-    removed = removeAll managedVariables
-    setUp = setAll (fst env) 0
-    rooted = setEnv "INSTA_WORKSPACE_ROOT" workspace
-    s =
-      withStopHint "Stopped on the first failure. Run `cargo insta test` to run all snapshots." (withReviewHint "To update snapshots run `cargo insta review`" (withAssertionLine (Just (fst line)) (withInfo (fst info) (withOmitExpression (fst omit) (withDescription (fst description) (withSnapshotSuffix suffixValue (withModulePath modulePathValue (withSourceFile (Just "src/lib.rs") (withWorkspace workspace (settings ()))))))))))
-    ran = withOutput (\u -> failure (\v -> runAssertion s (fst name) (fst expression) (fst value)))
-    printed = printedOf ran
-    got =
-      V.fromList #[S.join "<WS>" (S.split workspace printed), readOr file, readOr (file ++ ".new")]
-    removedAgain = removeAll managedVariables
-    unrooted = removeEnv "INSTA_WORKSPACE_ROOT"
+  let workspace = root () ++ "/target/insta-cases/job"
+      name = str src i
+      modulePath = str src (snd name)
+      suffix = flag src (snd modulePath)
+      described = flag src (snd suffix)
+      description = maybeStr src (fst described) (snd described)
+      omit = flag src (snd description)
+      hasInfo = flag src (snd omit)
+      info = maybeYaml src (fst hasInfo) (snd hasInfo)
+      expression = str src (snd info)
+      line = num src (snd expression) 2
+      value = str src (snd line)
+      hasOld = flag src (snd value)
+      old = maybeStr src (fst hasOld) (snd hasOld)
+      stale = flag src (snd old)
+      sourceExists = flag src (snd stale)
+      envCount = num src (snd sourceExists) 1
+      env = pairsFrom src (fst envCount) 0 (snd envCount) V.empty
+      output = str src (snd env)
+      snapText = str src (snd output)
+      newText = str src (snd snapText)
+      -- Lay out the workspace as the generator did.
+      cleared = removeDirAll workspace
+      made = createDirAll (workspace ++ "/src/snapshots")
+      source =
+        if fst sourceExists then writeString (workspace ++ "/src/lib.rs") "// test\n" else Ok ()
+      modulePathValue = if fst modulePath == "" then Nothing else Just (fst modulePath)
+      suffixValue = if fst suffix then Just "v2" else Nothing
+      placed =
+        withSnapshotSuffix suffixValue (withModulePath modulePathValue (withSourceFile (Just "src/lib.rs") (withWorkspace workspace (settings ()))))
+      file = snapshotFile placed (fst name)
+      wroteOld =
+        case fst old of
+          Just o -> writeString file o
+          Nothing -> Ok ()
+      wroteStale = if fst stale then writeString (file ++ ".new") "stale" else Ok ()
+      -- The environment, and nothing else of insta's.
+      removed = removeAll managedVariables
+      setUp = setAll (fst env) 0
+      rooted = setEnv "INSTA_WORKSPACE_ROOT" workspace
+      s =
+        withStopHint "Stopped on the first failure. Run `cargo insta test` to run all snapshots." (withReviewHint "To update snapshots run `cargo insta review`" (withAssertionLine (Just (fst line)) (withInfo (fst info) (withOmitExpression (fst omit) (withDescription (fst description) (withSnapshotSuffix suffixValue (withModulePath modulePathValue (withSourceFile (Just "src/lib.rs") (withWorkspace workspace (settings ()))))))))))
+      ran =
+        withOutput (\u -> failure (\v -> runAssertion s (fst name) (fst expression) (fst value)))
+      printed = printedOf ran
+      got =
+        V.fromList #[
+          S.join "<WS>" (S.split workspace printed),
+          readOr file,
+          readOr (file ++ ".new")
+        ]
+      removedAgain = removeAll managedVariables
+      unrooted = removeEnv "INSTA_WORKSPACE_ROOT"
   in (V.fromList #[fst output, fst snapText, fst newText], got, snd newText)
 
 runCase : String -> Int -> (Vector String, Vector String, Int) ! {Fs, Process, Console}
@@ -382,16 +383,14 @@ check src i n bad
 @test
 resultsMatchTheCrate : () -> () ! Eff
 resultsMatchTheCrate u =
-  let
-    src = cases
+  let src = cases
   in case check src 0 0 V.empty of
     (n, bad) -> assertEq (n, V.take bad 2) (1930, V.empty) "cases where the port and insta differ"
 
 @test
 examples : () -> () ! Test
 examples u =
-  let
-    keyword = toYaml (Yaml.Hash (V.singleton (Yaml.Str "source", Yaml.Str "yes")))
-    a = assertEq keyword "---\nsource: \"yes\"\n" "quoted keyword"
-    b = assertEq (contentsText (fromInlineLiteral "\n    a\n    b\n")) "a\nb" "inline literal"
+  let keyword = toYaml (Yaml.Hash (V.singleton (Yaml.Str "source", Yaml.Str "yes")))
+      a = assertEq keyword "---\nsource: \"yes\"\n" "quoted keyword"
+      b = assertEq (contentsText (fromInlineLiteral "\n    a\n    b\n")) "a\nb" "inline literal"
   in assertEq (normalizeInline "\n  x\n  y") "\nx\ny" "indentation removed"

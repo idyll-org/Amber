@@ -110,7 +110,7 @@ shorter best s =
 minIndentation : String -> String
 minIndentation snapshot =
   let
-    spaces = V.map leadingSpace (V.filter (\l -> l != "") (rustLines (trimEnd snapshot)))
+    spaces = snapshot |> trimEnd |> rustLines |> V.filter (\l -> l != "") |> V.map leadingSpace
   in case V.foldl shorter Nothing spaces of
     Just s -> s
     Nothing -> ""
@@ -143,7 +143,7 @@ normalize c =
       case Contents.kind c of
         TextKind.Inline -> normalizeInline (Contents.body c)
         TextKind.File -> Contents.body c
-  in S.join "\n" (S.split "\r\n" (trimEnd base))
+  in base |> trimEnd |> S.split "\r\n" |> S.join "\n"
 
 -- The snapshot as insta shows it: normalized.
 @pub
@@ -181,7 +181,7 @@ legacyFrom lines indentation j acc =
 @pub
 legacyInlineNormalize : String -> String
 legacyInlineNormalize frozen
-  | not (S.startsWith "⋮" (trimStart frozen)) = frozen
+  | frozen |> trimStart |> S.startsWith "⋮" |> not = frozen
   | otherwise =
     let
       lines = rustLines frozen
@@ -238,7 +238,7 @@ mustEscape c = isControl c and charCode c != 10 and charCode c != 9 and charCode
 -- Whether the text has control characters an inline literal must escape.
 @pub
 needsEscapedFormat : String -> Bool
-needsEscapedFormat text = V.any mustEscape (V.fromArray (stringToChars text))
+needsEscapedFormat text = text |> stringToChars |> V.fromArray |> V.any mustEscape
 
 -- An inline snapshot's text as the literal in the test holds it: one line as
 -- it is, and several with the first, empty, line dropped.
@@ -421,12 +421,12 @@ intYaml m =
 metadataYaml : MetaData -> Yaml
 metadataYaml m =
   Yaml.Hash (V.concat (V.fromList #[
-    field "source" (strYaml (MetaData.source m)),
-    field "assertion_line" (intYaml (MetaData.assertionLine m)),
-    field "description" (strYaml (MetaData.description m)),
-    field "expression" (strYaml (MetaData.expression m)),
+    m |> MetaData.source |> strYaml |> field "source",
+    m |> MetaData.assertionLine |> intYaml |> field "assertion_line",
+    m |> MetaData.description |> strYaml |> field "description",
+    m |> MetaData.expression |> strYaml |> field "expression",
     field "info" (MetaData.info m),
-    field "input_file" (strYaml (MetaData.inputFile m))
+    m |> MetaData.inputFile |> strYaml |> field "input_file"
   ]))
 
 wrapLine : Maybe Int -> Maybe Int
@@ -506,7 +506,7 @@ isDotAt base k = stringSlice base k (k + 1) == "."
 namesOfPath : String -> (String, String)
 namesOfPath path =
   let
-    base = V.getOr "" (V.reverse (V.fromList (S.split "/" path))) 0
+    base = V.getOr "" (path |> S.split "/" |> V.fromList |> V.reverse) 0
     stem =
       case V.find (isDotAt base) (V.reverse (V.range 1 (stringByteLength base))) of
         Just dot -> S.take base dot
@@ -533,7 +533,7 @@ isLegacySnapshot : String -> Bool
 isLegacySnapshot text = trimEnd (V.getOr "" (V.fromList (S.split "\n" text)) 0) != "---"
 
 bodyOf : Vector String -> String
-bodyOf rest = S.join "\n" (V.toList (rustLines (S.join "\n" (V.toList rest))))
+bodyOf rest = rest |> V.toList |> S.join "\n" |> rustLines |> V.toList |> S.join "\n"
 
 readLegacy : MetaData -> String -> MetaData
 readLegacy m line =

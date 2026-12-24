@@ -308,7 +308,12 @@ literalBlock level text =
     chomp = if trailing == 0 then " |-\n" else if trailing == 1 then " |\n" else " |+\n"
     pad = S.repeat " " (if (level + 1) * 2 > 2 then (level + 1) * 2 else 2)
     lines =
-      S.concatAll (V.toList (V.map (\line -> pad ++ line ++ "\n") (V.fromList (S.split "\n" body))))
+      body
+        |> S.split "\n"
+        |> V.fromList
+        |> V.map (\line -> pad ++ line ++ "\n")
+        |> V.toList
+        |> S.concatAll
     extra = if trailing > 1 then S.repeat "\n" (trailing - 1) else ""
   in chomp ++ lines ++ extra
 
@@ -671,7 +676,7 @@ plainMore r parent k acc
     in if S.trim line == ""
       then plainMore r parent (k + 1) (V.pushBack acc "")
       else if indentOf line > parent and not (S.startsWith "#" (contentOf line)) and isNothingInt (keyColon (contentOf line))
-        then plainMore r parent (k + 1) (V.pushBack acc (withoutComment (contentOf line)))
+        then plainMore r parent (k + 1) (line |> contentOf |> withoutComment |> V.pushBack acc)
         else (acc, k)
 
 -- A plain scalar that starts with `text` on line `i` and may go on over lines
@@ -682,9 +687,9 @@ readPlain r i parent text =
   case plainMore r parent (i + 1) (V.fromList #[withoutComment text]) of
     (parts, next) ->
       let
-        trailingBlanks = V.len (V.takeWhile (\p -> p == "") (V.reverse parts))
+        trailingBlanks = parts |> V.reverse |> V.takeWhile (\p -> p == "") |> V.len
         kept = V.take parts (V.len parts - trailingBlanks)
-      in (resolvePlain (S.trim (foldLines False kept)), next - trailingBlanks)
+      in (kept |> foldLines False |> S.trim |> resolvePlain, next - trailingBlanks)
 
 @terminating
 collectBlock : Vector String -> Int -> Int -> Vector String -> (Vector String, Int)
@@ -722,7 +727,7 @@ readBlock r i parent header =
                 Just l -> indentOf l
                 Nothing -> parent + 1
         content = V.map (unindentBy blockIndent) raw
-        trailingEmpty = V.len (V.takeWhile (\l -> l == "") (V.reverse content))
+        trailingEmpty = content |> V.reverse |> V.takeWhile (\l -> l == "") |> V.len
         body = V.take content (V.len content - trailingEmpty)
         text = if folded then foldBlock body else S.join "\n" (V.toList body)
         ending =
@@ -858,10 +863,10 @@ isShut : Char -> Bool
 isShut c = c == ']' or c == '}'
 
 opens : String -> Int
-opens s = V.len (V.filter isOpen (V.fromArray (stringToChars s)))
+opens s = s |> stringToChars |> V.fromArray |> V.filter isOpen |> V.len
 
 shuts : String -> Int
-shuts s = V.len (V.filter isShut (V.fromArray (stringToChars s)))
+shuts s = s |> stringToChars |> V.fromArray |> V.filter isShut |> V.len
 
 @terminating
 gatherFlow : Vector String -> Int -> String -> (String, Int)
@@ -917,7 +922,7 @@ readNode r i least =
         content = contentOf line
       in if isDash content
         then readSeq r j column
-        else if not (isNothingInt (keyColon content))
+        else if content |> keyColon |> isNothingInt |> not
           then readMap r j column
           else readInline r j column (column - 1) content
 
@@ -997,7 +1002,7 @@ dropCr l
 parseYaml : String -> Maybe Yaml
 parseYaml text =
   let
-    r = V.map dropCr (V.fromList (S.split "\n" text))
+    r = text |> S.split "\n" |> V.fromList |> V.map dropCr
     start = skipBlank r 0
     first = lineAt r start
     bodyStart = if first == "---" then start + 1 else start

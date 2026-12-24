@@ -67,8 +67,11 @@ paint colors style text
           Just n -> "\x1B[${30 + n}m"
           Nothing -> ""
       attrs =
-        S.concatAll (V.toList (V.map (\a -> "\x1B[${a}m") (V.filter (\a ->
-          V.elem a (Style.attrs style)) (V.fromList #[1, 2, 3, 4]))))
+        V.fromList #[1, 2, 3, 4]
+          |> V.filter (\a -> V.elem a (Style.attrs style))
+          |> V.map (\a -> "\x1B[${a}m")
+          |> V.toList
+          |> S.concatAll
     in color ++ attrs ++ text ++ "\x1B[0m"
 
 charCount : String -> Int
@@ -296,7 +299,7 @@ numberedLine p lines k =
 snapshotBody : Printer -> Vector String
 snapshotBody p =
   let
-    lines = rustLines (contentsText (snapshotContents (Printer.prNew p)))
+    lines = p |> Printer.prNew |> snapshotContents |> contentsText |> rustLines
     numbered = V.map (numberedLine p lines) (V.range 0 (V.len lines))
     width = Printer.prWidth p
   in V.concat (V.fromList #[
@@ -356,7 +359,14 @@ replaceAll from to text = S.join to (S.split from text)
 renderInvisible : String -> Bool -> String
 renderInvisible s newlines
   | newlines or S.contains "\x1B" s or S.contains "\x07" s or S.contains "\x08" s or S.contains "\x7F" s =
-    replaceAll "\x7F" "␡" (replaceAll "\x1B" "␛" (replaceAll "\x08" "␈" (replaceAll "\x07" "␇" (replaceAll "␍\r␊\n" "␍␊\r\n" (replaceAll "\n" "␊\n" (replaceAll "\r" "␍\r" s))))))
+    s
+      |> replaceAll "\r" "␍\r"
+      |> replaceAll "\n" "␊\n"
+      |> replaceAll "␍\r␊\n" "␍␊\r\n"
+      |> replaceAll "\x07" "␇"
+      |> replaceAll "\x08" "␈"
+      |> replaceAll "\x1B" "␛"
+      |> replaceAll "\x7F" "␡"
   | otherwise = s
 
 orZero : Maybe Int -> Int
@@ -386,7 +396,7 @@ changeLine p matter c =
     colors = Printer.prColors p
     blank = S.repeat " " 5
     oldNumber = number p (dim (cyan plain)) (orZero (InlineChange.inlineOldIndex c))
-    newNumber = number p (bold (dim (cyan plain))) (orZero (InlineChange.inlineNewIndex c))
+    newNumber = number p (plain |> cyan |> dim |> bold) (orZero (InlineChange.inlineNewIndex c))
     start =
       case InlineChange.inlineTag c of
         ChangeTag.Insert ->
@@ -427,7 +437,7 @@ changeset p =
       case oldText of
         Just _ -> True
         Nothing -> False
-    newText = contentsText (snapshotContents (Printer.prNew p))
+    newText = p |> Printer.prNew |> snapshotContents |> contentsText
     oldValue =
       case oldText of
         Just t -> t
@@ -474,4 +484,4 @@ printedLines p =
 -- Everything the printer prints, each line ended.
 @pub
 printedText : Printer -> String
-printedText p = S.concatAll (V.toList (V.map (\l -> l ++ "\n") (printedLines p)))
+printedText p = p |> printedLines |> V.map (\l -> l ++ "\n") |> V.toList |> S.concatAll

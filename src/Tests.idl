@@ -123,7 +123,7 @@ debugChar c
 
 debugString : String -> String
 debugString s =
-  "\"" ++ S.concatAll (V.toList (V.map debugChar (V.fromArray (stringToChars s)))) ++ "\""
+  "\"" ++ (s |> stringToChars |> V.fromArray |> V.map debugChar |> V.toList |> S.concatAll) ++ "\""
 
 debugMaybe : Maybe String -> String
 debugMaybe m =
@@ -334,7 +334,11 @@ assertionCase src i =
     modulePathValue = if fst modulePath == "" then Nothing else Just (fst modulePath)
     suffixValue = if fst suffix then Just "v2" else Nothing
     placed =
-      withSnapshotSuffix suffixValue (withModulePath modulePathValue (withSourceFile (Just "src/lib.rs") (withWorkspace workspace (settings ()))))
+      settings ()
+        |> withWorkspace workspace
+        |> withSourceFile (Just "src/lib.rs")
+        |> withModulePath modulePathValue
+        |> withSnapshotSuffix suffixValue
     file = snapshotFile placed (fst name)
     wroteOld =
       case fst old of

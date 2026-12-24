@@ -80,24 +80,20 @@ entriesFrom src count k at acc
 readYaml : String -> Int -> (Yaml, Int)
 readYaml src i =
   case num src i 1 of
-    (kind, next) ->
-      if kind == 0
-        then (Yaml.Null, next)
-        else if kind == 1
-          then (case flag src next of (b, after) -> (Yaml.Boolean b, after))
-          else if kind == 2
-            then (case str src next of (t, after) -> (Yaml.Integer (decimal t), after))
-            else if kind == 3
-              then (case str src next of (t, after) -> (Yaml.Str t, after))
-              else if kind == 4
-                then (case num src next 1 of
-                  (count, at) ->
-                    case yamlsFrom src count 0 at V.empty of
-                      (items, after) -> (Yaml.Seq items, after))
-                else case num src next 1 of
-                  (count, at) ->
-                    case entriesFrom src count 0 at V.empty of
-                      (entries, after) -> (Yaml.Hash entries, after)
+    (kind, next)
+      | kind == 0 -> (Yaml.Null, next)
+      | kind == 1 -> case flag src next of (b, after) -> (Yaml.Boolean b, after)
+      | kind == 2 -> case str src next of (t, after) -> (Yaml.Integer (decimal t), after)
+      | kind == 3 -> case str src next of (t, after) -> (Yaml.Str t, after)
+      | kind == 4 ->
+        case num src next 1 of
+          (count, at) ->
+            case yamlsFrom src count 0 at V.empty of (items, after) -> (Yaml.Seq items, after)
+      | otherwise ->
+        case num src next 1 of
+          (count, at) ->
+            case entriesFrom src count 0 at V.empty of
+              (entries, after) -> (Yaml.Hash entries, after)
 
 -- --- Rust's `Debug`, for the strings the cases print -------------------------------------
 
@@ -367,12 +363,11 @@ assertionCase src i =
 runCase : String -> Int -> (Vector String, Vector String, Int) ! {Fs, Process, Console}
 runCase src i =
   case num src i 1 of
-    (kind, at) ->
-      if kind == 0
-        then yamlCase src at
-        else if kind == 1
-          then fileCase src at
-          else if kind == 2 then contentsCase src at else assertionCase src at
+    (kind, at)
+      | kind == 0 -> yamlCase src at
+      | kind == 1 -> fileCase src at
+      | kind == 2 -> contentsCase src at
+      | otherwise -> assertionCase src at
 
 @terminating
 check

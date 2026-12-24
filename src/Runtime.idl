@@ -93,14 +93,13 @@ envValue name =
 
 envText : String -> Yaml -> Vector String -> String -> String ! Process
 envText name config path fallback =
-  let
-    fromConfig =
-      case resolve path config of
-        Just y ->
-          case asString y of
-            Just s -> s
-            Nothing -> fallback
-        Nothing -> fallback
+  let fromConfig =
+        case resolve path config of
+          Just y ->
+            case asString y of
+              Just s -> s
+              Nothing -> fallback
+          Nothing -> fallback
   in case envValue name of
     Nothing -> fromConfig
     Just v -> v
@@ -169,24 +168,23 @@ parseUpdate t
 @pub
 toolConfig : String -> Result String ToolConfig ! {Fs, Process}
 toolConfig workspace =
-  let
-    config =
-      readConfig workspace (firstExisting workspace #[
-        ".config/insta.yaml",
-        "insta.yaml",
-        ".insta.yaml"
-      ])
-    forceUpdate = isEnvOne "INSTA_FORCE_UPDATE" or isEnvOne "INSTA_FORCE_UPDATE_SNAPSHOTS"
-    updateText =
-      if forceUpdate
-        then "force"
-        else case envValue "INSTA_UPDATE" of
-          Nothing -> configUpdateText config
-          Just v -> v
-    output = parseOutput (envText "INSTA_OUTPUT" config (path2 "behavior" "output") "diff")
-    update = parseUpdate updateText
-    fullMatch = envFlag "INSTA_REQUIRE_FULL_MATCH" config (path2 "behavior" "require_full_match")
-    force = envFlag "INSTA_FORCE_PASS" config (path2 "behavior" "force_pass")
+  let config =
+        readConfig workspace (firstExisting workspace #[
+          ".config/insta.yaml",
+          "insta.yaml",
+          ".insta.yaml"
+        ])
+      forceUpdate = isEnvOne "INSTA_FORCE_UPDATE" or isEnvOne "INSTA_FORCE_UPDATE_SNAPSHOTS"
+      updateText =
+        if forceUpdate
+          then "force"
+          else case envValue "INSTA_UPDATE" of
+            Nothing -> configUpdateText config
+            Just v -> v
+      output = parseOutput (envText "INSTA_OUTPUT" config (path2 "behavior" "output") "diff")
+      update = parseUpdate updateText
+      fullMatch = envFlag "INSTA_REQUIRE_FULL_MATCH" config (path2 "behavior" "require_full_match")
+      force = envFlag "INSTA_FORCE_PASS" config (path2 "behavior" "force_pass")
   in case fullMatch of
     Err e -> Err e
     Ok full ->
@@ -394,16 +392,17 @@ snapshotName s name =
 @pub
 snapshotFile : Settings -> String -> String
 snapshotFile s name =
-  let
-    dir =
-      case Settings.sourceFile s of
-        Just f -> joinPath (joinPath (Settings.workspace s) (parentOf f)) (Settings.snapshotPath s)
-        Nothing -> joinPath (Settings.workspace s) (Settings.snapshotPath s)
-    prefix =
-      case Settings.modulePath s of
-        Just m -> replaceAll "::" "__" m ++ "__"
-        Nothing -> ""
-    fileName = prefix ++ replaceAll "\\" "__" (replaceAll "/" "__" (snapshotName s name)) ++ ".snap"
+  let dir =
+        case Settings.sourceFile s of
+          Just f ->
+            joinPath (joinPath (Settings.workspace s) (parentOf f)) (Settings.snapshotPath s)
+          Nothing -> joinPath (Settings.workspace s) (Settings.snapshotPath s)
+      prefix =
+        case Settings.modulePath s of
+          Just m -> replaceAll "::" "__" m ++ "__"
+          Nothing -> ""
+      fileName =
+        prefix ++ replaceAll "\\" "__" (replaceAll "/" "__" (snapshotName s name)) ++ ".snap"
   in joinPath dir fileName
 
 -- `INSTA_PENDING_DIR`, if set, holds new snapshots in place of the snapshot
@@ -414,9 +413,9 @@ pendingPath workspace path =
     Just dir ->
       if dir == ""
         then path
-        else let
-          relative = if workspace == "." then path else S.drop path (stringByteLength workspace + 1)
-        in joinPath dir relative
+        else let relative =
+                   if workspace == "." then path else S.drop path (stringByteLength workspace + 1)
+             in joinPath dir relative
     Nothing -> path
 
 newPath : String -> String
@@ -451,36 +450,34 @@ update
   -> Snapshot
   -> UpdateBehavior ! {Fs, Process, Console}
 update s c file n =
-  let
-    unseen =
-      case file of
-        Just f -> exists (onDisk f)
-        Nothing -> False
-    wanted = updateBehavior c unseen
-    behavior =
-      case file of
-        Nothing -> if wanted == UpdateBehavior.InPlace then UpdateBehavior.NewFile else wanted
-        Just _ -> wanted
-    shown = "36m\x1B[4"
+  let unseen =
+        case file of
+          Just f -> exists (onDisk f)
+          Nothing -> False
+      wanted = updateBehavior c unseen
+      behavior =
+        case file of
+          Nothing -> if wanted == UpdateBehavior.InPlace then UpdateBehavior.NewFile else wanted
+          Just _ -> wanted
+      shown = "36m\x1B[4"
   in case file of
     Just f
       | behavior == UpdateBehavior.InPlace ->
-        let
-          w = writeSnapshot f (serialize (literalBlocks ()) n (forPersistence (snapshotMetadata n)))
-          said = say c ("${styled s "32" "updated snapshot"} ${styled s shown f}")
+        let w =
+              writeSnapshot f (serialize (literalBlocks ()) n (forPersistence (snapshotMetadata n)))
+            said = say c ("${styled s "32" "updated snapshot"} ${styled s shown f}")
         in behavior
       | behavior == UpdateBehavior.NewFile ->
-        let
-          target = newPath (pendingPath (Settings.workspace s) f)
-          w = writeSnapshot target (serialize (literalBlocks ()) n (snapshotMetadata n))
-          said = say c ("${styled s "32" "stored new snapshot"} ${styled s shown target}")
+        let target = newPath (pendingPath (Settings.workspace s) f)
+            w = writeSnapshot target (serialize (literalBlocks ()) n (snapshotMetadata n))
+            said = say c ("${styled s "32" "stored new snapshot"} ${styled s shown target}")
         in behavior
       | otherwise -> behavior
     Nothing ->
       if behavior == UpdateBehavior.NewFile
-        then let
-          said = say c ("New inline value: " ++ idyllLiteral (contentsText (snapshotContents n)))
-        in behavior
+        then let said =
+                   say c ("New inline value: " ++ idyllLiteral (contentsText (snapshotContents n)))
+             in behavior
         else behavior
 
 @terminating
@@ -520,13 +517,12 @@ report
   -> Maybe String
   -> () ! {Fs, Process, Console}
 report s c old n file =
-  let
-    sourceExists =
-      case metaSource (snapshotMetadata n) of
-        Just src -> exists (onDisk (joinPath (Settings.workspace s) src))
-        Nothing -> False
-    p =
-      withSourceExists sourceExists (withWidth (Settings.width s) (withColors (Settings.colors s) (withShowInfo True (withTitle (Just "Snapshot Summary") (withSnapshotFile file (withLine (Settings.sLine s) (printer (Settings.workspace s) old n)))))))
+  let sourceExists =
+        case metaSource (snapshotMetadata n) of
+          Just src -> exists (onDisk (joinPath (Settings.workspace s) src))
+          Nothing -> False
+      p =
+        withSourceExists sourceExists (withWidth (Settings.width s) (withColors (Settings.colors s) (withShowInfo True (withTitle (Just "Snapshot Summary") (withSnapshotFile file (withLine (Settings.sLine s) (printer (Settings.workspace s) old n)))))))
   in case ToolConfig.cfgOutput c of
     OutputBehavior.Summary -> putStr (printedText p)
     OutputBehavior.Diff -> putStr (printedText (withShowDiff True p))
@@ -539,24 +535,22 @@ hint s text
 
 finish : Settings -> ToolConfig -> Maybe String -> UpdateBehavior -> () ! {Console, Test}
 finish s c name behavior =
-  let
-    quiet = ToolConfig.cfgOutput c == OutputBehavior.Quiet
-    reviewed =
-      if behavior == UpdateBehavior.NewFile and not quiet
-        then putStr (hint s (Settings.reviewHint s) ++ "\n")
-        else ()
+  let quiet = ToolConfig.cfgOutput c == OutputBehavior.Quiet
+      reviewed =
+        if behavior == UpdateBehavior.NewFile and not quiet
+          then putStr (hint s (Settings.reviewHint s) ++ "\n")
+          else ()
   in if behavior != UpdateBehavior.InPlace and not (ToolConfig.cfgForcePass c)
-    then let
-      stopped = if not quiet then putStr (hint s (Settings.stopHint s) ++ "\n") else ()
-      label =
-        case name of
-          Just n -> n
-          Nothing -> "unnamed snapshot"
-      at =
-        case Settings.sLine s of
-          Just l -> " in line ${l}"
-          Nothing -> ""
-    in fail "snapshot assertion for '${label}' failed${at}"
+    then let stopped = if not quiet then putStr (hint s (Settings.stopHint s) ++ "\n") else ()
+             label =
+               case name of
+                 Just n -> n
+                 Nothing -> "unnamed snapshot"
+             at =
+               case Settings.sLine s of
+                 Just l -> " in line ${l}"
+                 Nothing -> ""
+         in fail "snapshot assertion for '${label}' failed${at}"
     else ()
 
 metadataFor : Settings -> Maybe String -> MetaData
@@ -580,15 +574,13 @@ readOld s file
   | exists (onDisk file) =
     case readToString (onDisk file) of
       Ok text ->
-        let
-          warned = if isLegacySnapshot text then putStr (legacyWarning file) else ()
+        let warned = if isLegacySnapshot text then putStr (legacyWarning file) else ()
         in case parseSnapshot file text of
           Ok o -> Just o
           Err e ->
-            let
-              warning = if Settings.colors s then "\x1B[33m\x1B[1mwarning\x1B[0m" else "warning"
-              failed = "Failed to parse snapshot file; a new snapshot will be generated"
-              said = putStr ("${warning}: ${failed}: ${file}\n  Error: ${e}\n")
+            let warning = if Settings.colors s then "\x1B[33m\x1B[1mwarning\x1B[0m" else "warning"
+                failed = "Failed to parse snapshot file; a new snapshot will be generated"
+                said = putStr ("${warning}: ${failed}: ${file}\n  Error: ${e}\n")
             in Nothing
       Err _ -> Nothing
   | otherwise = Nothing
@@ -611,27 +603,24 @@ assertSnapshotWith s name expression value =
   case toolConfig (Settings.workspace s) of
     Err e -> fail e
     Ok c ->
-      let
-        stored = snapshotName s name
-        file = snapshotFile s name
-        old = readOld s file
-        n =
-          snapshot (moduleOf s) (Just stored) (metadataFor s expression) (contents value TextKind.File)
-        passes =
-          case old of
-            Just o -> passesFor c o n
-            Nothing -> False
+      let stored = snapshotName s name
+          file = snapshotFile s name
+          old = readOld s file
+          n =
+            snapshot (moduleOf s) (Just stored) (metadataFor s expression) (contents value TextKind.File)
+          passes =
+            case old of
+              Just o -> passesFor c o n
+              Nothing -> False
       in if passes
-        then let
-          pending = newPath (pendingPath (Settings.workspace s) file)
-          removed = if exists (onDisk pending) then removeFile (onDisk pending) else Ok ()
-        in if ToolConfig.cfgUpdate c == SnapshotUpdate.Force
-          then let b = update s c (Just file) n in ()
-          else ()
-        else let
-          reported = report s c old n (Just file)
-          behavior = update s c (Just file) n
-        in finish s c (Just stored) behavior
+        then let pending = newPath (pendingPath (Settings.workspace s) file)
+                 removed = if exists (onDisk pending) then removeFile (onDisk pending) else Ok ()
+             in if ToolConfig.cfgUpdate c == SnapshotUpdate.Force
+               then let b = update s c (Just file) n in ()
+               else ()
+        else let reported = report s c old n (Just file)
+                 behavior = update s c (Just file) n
+             in finish s c (Just stored) behavior
 
 -- Asserts that `value` matches the snapshot `name`, with the default
 -- settings.
@@ -652,16 +641,14 @@ assertInlineSnapshotWith s expression value reference =
   case toolConfig (Settings.workspace s) of
     Err e -> fail e
     Ok c ->
-      let
-        old = snapshot (moduleOf s) Nothing noMetadata (fromInlineLiteral reference)
-        n =
-          snapshot (moduleOf s) Nothing (metadataFor s expression) (contents value TextKind.Inline)
+      let old = snapshot (moduleOf s) Nothing noMetadata (fromInlineLiteral reference)
+          n =
+            snapshot (moduleOf s) Nothing (metadataFor s expression) (contents value TextKind.Inline)
       in if passesFor c old n
         then ()
-        else let
-          reported = report s c (Just old) n Nothing
-          behavior = update s c Nothing n
-        in finish s c Nothing behavior
+        else let reported = report s c (Just old) n Nothing
+                 behavior = update s c Nothing n
+             in finish s c Nothing behavior
 
 @pub
 assertInlineSnapshot : String -> String -> () ! {Fs, Process, Console, Test}
@@ -674,12 +661,10 @@ acceptEntries dir entries count =
   case entries of
     Nil -> count
     entry :: rest ->
-      let
-        path = joinPath dir entry
+      let path = joinPath dir entry
       in if S.endsWith ".snap.new" entry
-        then let
-          moved = rename (onDisk path) (onDisk (S.take path (stringByteLength path - 4)))
-        in acceptEntries dir rest (count + 1)
+        then let moved = rename (onDisk path) (onDisk (S.take path (stringByteLength path - 4)))
+             in acceptEntries dir rest (count + 1)
         else if not (S.contains "." entry)
           then acceptEntries dir rest (count + acceptPending path)
           else acceptEntries dir rest count

@@ -109,45 +109,41 @@ skipZeros s i
 @pub
 parsesAsInt : String -> Bool
 parsesAsInt s =
-  let
-    start = signEnd s 0
-    stop = digitsFrom s start
+  let start = signEnd s 0
+      stop = digitsFrom s start
   in stop == stringByteLength s and stop > start and fitsInt64 s start
 
 fitsInt64 : String -> Int -> Bool
 fitsInt64 s start =
-  let
-    negative = byteAt s 0 == 45
-    body = S.drop s (skipZeros s start)
-    limit = if negative then "9223372036854775808" else "9223372036854775807"
+  let negative = byteAt s 0 == 45
+      body = S.drop s (skipZeros s start)
+      limit = if negative then "9223372036854775808" else "9223372036854775807"
   in stringByteLength body < 19 or (stringByteLength body == 19 and S.lessOrEqual body limit)
 
 -- Whether Rust's `str::parse::<f64>` accepts `s`.
 @pub
 parsesAsFloat : String -> Bool
 parsesAsFloat s =
-  let
-    start = signEnd s 0
-    rest = S.toLower (S.drop s start)
+  let start = signEnd s 0
+      rest = S.toLower (S.drop s start)
   in if rest == "inf" or rest == "infinity" or rest == "nan"
     then True
-    else let
-      n = stringByteLength s
-      intEnd = digitsFrom s start
-      fracEnd = if intEnd < n and byteAt s intEnd == 46 then digitsFrom s (intEnd + 1) else intEnd
-      mantissaDigits = (intEnd - start) + (if fracEnd > intEnd then fracEnd - intEnd - 1 else 0)
-    in if mantissaDigits == 0
-      then False
-      else if fracEnd == n
-        then True
-        else let
-          e = byteAt s fracEnd
-        in if e != 101 and e != 69
-          then False
-          else let
-            expStart = signEnd s (fracEnd + 1)
-            expEnd = digitsFrom s expStart
-          in expEnd == n and expEnd > expStart
+    else let n = stringByteLength s
+             intEnd = digitsFrom s start
+             fracEnd =
+               if intEnd < n and byteAt s intEnd == 46 then digitsFrom s (intEnd + 1) else intEnd
+             mantissaDigits =
+               (intEnd - start) + (if fracEnd > intEnd then fracEnd - intEnd - 1 else 0)
+         in if mantissaDigits == 0
+           then False
+           else if fracEnd == n
+             then True
+             else let e = byteAt s fracEnd
+                  in if e != 101 and e != 69
+                    then False
+                    else let expStart = signEnd s (fracEnd + 1)
+                             expEnd = digitsFrom s expStart
+                         in expEnd == n and expEnd > expStart
 
 -- --- writing -------------------------------------------------------------------------------
 
@@ -191,8 +187,7 @@ charText c = charsToString (arrayFromList (c :: Nil))
 
 specialChar : Char -> Bool
 specialChar c =
-  let
-    cp = charCode c
+  let cp = charCode c
   in S.contains (charText c) ":{}[],#`\"'\\" or cp <= 6 or cp == 9 or cp == 10 or cp == 13 or (cp >= 14 and cp <= 26) or (cp >= 28 and cp <= 31)
 
 keywords : Vector String
@@ -254,8 +249,7 @@ emitSeq : Bool -> Int -> Vector Yaml -> String
 emitSeq lit level xs
   | V.isEmpty xs = "[]"
   | otherwise =
-    let
-      inner = level + 1
+    let inner = level + 1
     in S.join ("\n" ++ indent inner) (V.toList (V.map (\x -> "-" ++ emitValue lit True inner x) xs))
 
 @terminating
@@ -273,8 +267,7 @@ emitHash : Bool -> Int -> Vector (Yaml, Yaml) -> String
 emitHash lit level entries
   | V.isEmpty entries = "{}"
   | otherwise =
-    let
-      inner = level + 1
+    let inner = level + 1
     in S.join ("\n" ++ indent inner) (V.toList (V.map (emitEntry lit inner) entries))
 
 @terminating
@@ -287,12 +280,10 @@ emitValue : Bool -> Bool -> Int -> Yaml -> String
 emitValue lit inline level v =
   case v of
     Yaml.Seq xs ->
-      let
-        lead = if inline or V.isEmpty xs then " " else "\n" ++ indent (level + 1)
+      let lead = if inline or V.isEmpty xs then " " else "\n" ++ indent (level + 1)
       in lead ++ emitSeq lit level xs
     Yaml.Hash entries ->
-      let
-        lead = if inline or V.isEmpty entries then " " else "\n" ++ indent (level + 1)
+      let lead = if inline or V.isEmpty entries then " " else "\n" ++ indent (level + 1)
       in lead ++ emitHash lit level entries
     Yaml.Str text ->
       if lit and S.contains "\n" text then literalBlock level text else " " ++ emitNode lit level v
@@ -302,19 +293,18 @@ emitValue lit inline level v =
 -- trailing newlines, each line indented one step past `level`.
 literalBlock : Int -> String -> String
 literalBlock level text =
-  let
-    body = trimTrailingNewlines text
-    trailing = stringByteLength text - stringByteLength body
-    chomp = if trailing == 0 then " |-\n" else if trailing == 1 then " |\n" else " |+\n"
-    pad = S.repeat " " (if (level + 1) * 2 > 2 then (level + 1) * 2 else 2)
-    lines =
-      body
-        |> S.split "\n"
-        |> V.fromList
-        |> V.map (\line -> pad ++ line ++ "\n")
-        |> V.toList
-        |> S.concatAll
-    extra = if trailing > 1 then S.repeat "\n" (trailing - 1) else ""
+  let body = trimTrailingNewlines text
+      trailing = stringByteLength text - stringByteLength body
+      chomp = if trailing == 0 then " |-\n" else if trailing == 1 then " |\n" else " |+\n"
+      pad = S.repeat " " (if (level + 1) * 2 > 2 then (level + 1) * 2 else 2)
+      lines =
+        body
+          |> S.split "\n"
+          |> V.fromList
+          |> V.map (\line -> pad ++ line ++ "\n")
+          |> V.toList
+          |> S.concatAll
+      extra = if trailing > 1 then S.repeat "\n" (trailing - 1) else ""
   in chomp ++ lines ++ extra
 
 @terminating
@@ -329,8 +319,7 @@ trimTrailingNewlines s
 @pub
 toYamlWith : Bool -> Yaml -> String
 toYamlWith literal doc =
-  let
-    out = "---\n" ++ emitNode literal (0 - 1) doc
+  let out = "---\n" ++ emitNode literal (0 - 1) doc
   in if S.endsWith "\n" out then out else out ++ "\n"
 
 @pub
@@ -403,8 +392,7 @@ radixFrom : Int -> String -> Int -> Int -> Maybe Int
 radixFrom radix body i acc
   | i >= stringByteLength body = Just acc
   | otherwise =
-    let
-      d = digitValue (byteAt body i)
+    let d = digitValue (byteAt body i)
     in if d >= radix
       then Nothing
       else if acc < (minInt + d) / radix
@@ -415,9 +403,8 @@ radixFrom radix body i acc
 -- allowed), if they fit.
 radixValue : Int -> String -> Maybe Int
 radixValue radix digits =
-  let
-    negative = S.startsWith "-" digits
-    body = if S.startsWith "-" digits or S.startsWith "+" digits then S.drop digits 1 else digits
+  let negative = S.startsWith "-" digits
+      body = if S.startsWith "-" digits or S.startsWith "+" digits then S.drop digits 1 else digits
   in if body == ""
     then Nothing
     else case radixFrom radix body 0 0 of
@@ -481,8 +468,7 @@ plainColon : String -> Int -> Int -> Maybe Int
 plainColon content n i
   | i >= n = Nothing
   | otherwise =
-    let
-      b = byteAt content i
+    let b = byteAt content i
     in if b == 35 and i > 0 and byteAt content (i - 1) == 32
       then Nothing
       else if b == 58 and (i + 1 >= n or byteAt content (i + 1) == 32 or byteAt content (i + 1) == 9)
@@ -497,8 +483,7 @@ keyColon content
   | S.startsWith "\"" content or S.startsWith "'" content =
     case quotedEnd content 0 of
       Just close ->
-        let
-          at = skipSpaces content n (close + 1)
+        let at = skipSpaces content n (close + 1)
         in if at < n and byteAt content at == 58 and (at + 1 >= n or byteAt content (at + 1) == 32)
           then Just at
           else Nothing
@@ -519,8 +504,7 @@ quotedFrom : String -> Int -> Int -> Int -> Maybe Int
 quotedFrom text n q i
   | i >= n = Nothing
   | otherwise =
-    let
-      b = byteAt text i
+    let b = byteAt text i
     in if q == 34 and b == 92
       then quotedFrom text n q (i + 2)
       else if b == q
@@ -582,10 +566,9 @@ decodeFrom body n i from acc
   | i >= n = S.concatAll (V.toList (V.pushBack acc (stringSlice body from n)))
   | byteAt body i != 92 = decodeFrom body n (i + 1) from acc
   | otherwise =
-    let
-      before = V.pushBack acc (stringSlice body from i)
-      c = if i + 1 < n then stringSlice body (i + 1) (i + 2) else ""
-      len = codedLength c
+    let before = V.pushBack acc (stringSlice body from i)
+        c = if i + 1 < n then stringSlice body (i + 1) (i + 2) else ""
+        len = codedLength c
     in if len > 0
       then decodeFrom body n (i + 2 + len) (i + 2 + len) (V.pushBack before (charText (charFromCode (hexValue (stringSlice body (i + 2) (i + 2 + len))))))
       else case simpleEscape c of
@@ -602,9 +585,8 @@ decodeSingle body = S.join "'" (S.split "''" body)
 
 foldTrimmed : Vector String -> Int -> Int -> String
 foldTrimmed lines count k =
-  let
-    line = V.getOr "" lines k
-    left = if k == 0 then line else S.trimStart line
+  let line = V.getOr "" lines k
+      left = if k == 0 then line else S.trimStart line
   in if k == count - 1 then left else S.trimEnd left
 
 @terminating
@@ -612,20 +594,18 @@ foldFrom : Bool -> Vector String -> Int -> Int -> String -> Int -> String
 foldFrom double lines count k acc pendingBreaks
   | k >= count = acc
   | otherwise =
-    let
-      line = foldTrimmed lines count k
+    let line = foldTrimmed lines count k
     in if k > 0 and line == "" and k < count - 1
       then foldFrom double lines count (k + 1) acc (pendingBreaks + 1)
-      else let
-        joined =
-          if k == 0
-            then line
-            else if double and S.endsWith "\\" acc and not (S.endsWith "\\\\" acc)
-              then S.take acc (stringByteLength acc - 1) ++ line
-              else if pendingBreaks > 0
-                then acc ++ S.repeat "\n" pendingBreaks ++ line
-                else acc ++ " " ++ line
-      in foldFrom double lines count (k + 1) joined 0
+      else let joined =
+                 if k == 0
+                   then line
+                   else if double and S.endsWith "\\" acc and not (S.endsWith "\\\\" acc)
+                     then S.take acc (stringByteLength acc - 1) ++ line
+                     else if pendingBreaks > 0
+                       then acc ++ S.repeat "\n" pendingBreaks ++ line
+                       else acc ++ " " ++ line
+           in foldFrom double lines count (k + 1) joined 0
 
 -- The lines of a flow scalar folded into one: a single break is a space,
 -- each empty line a newline, and a `\` before a break (in double quotes)
@@ -639,9 +619,8 @@ gatherQuoted : Vector String -> Bool -> Int -> Vector String -> (Vector String, 
 gatherQuoted r double k acc
   | k >= V.len r = (acc, k, "")
   | otherwise =
-    let
-      line = lineAt r k
-      probe = (if double then "\"" else "'") ++ line
+    let line = lineAt r k
+        probe = (if double then "\"" else "'") ++ line
     in case quotedEnd probe 0 of
       Just close -> (V.pushBack acc (S.take line (close - 1)), k, S.drop line close)
       Nothing -> gatherQuoted r double (k + 1) (V.pushBack acc line)
@@ -651,19 +630,16 @@ gatherQuoted r double k acc
 @terminating
 readQuoted : Vector String -> Int -> Int -> (String, String, Int)
 readQuoted r i at =
-  let
-    first = lineAt r i
-    double = stringSlice first at (at + 1) == "\""
+  let first = lineAt r i
+      double = stringSlice first at (at + 1) == "\""
   in case quotedEnd first at of
     Just close ->
-      let
-        body = stringSlice first (at + 1) close
+      let body = stringSlice first (at + 1) close
       in (if double then decodeDouble body else decodeSingle body, S.drop first (close + 1), i + 1)
     Nothing ->
       case gatherQuoted r double (i + 1) (V.fromList #[S.drop first (at + 1)]) of
         (parts, last, rest) ->
-          let
-            folded = foldLines double parts
+          let folded = foldLines double parts
           in (if double then decodeDouble folded else decodeSingle folded, rest, last + 1)
 
 @terminating
@@ -671,8 +647,7 @@ plainMore : Vector String -> Int -> Int -> Vector String -> (Vector String, Int)
 plainMore r parent k acc
   | k >= V.len r = (acc, k)
   | otherwise =
-    let
-      line = lineAt r k
+    let line = lineAt r k
     in if S.trim line == ""
       then plainMore r parent (k + 1) (V.pushBack acc "")
       else if indentOf line > parent and not (S.startsWith "#" (contentOf line)) and isNothingInt (keyColon (contentOf line))
@@ -686,9 +661,8 @@ readPlain : Vector String -> Int -> Int -> String -> (Yaml, Int)
 readPlain r i parent text =
   case plainMore r parent (i + 1) (V.fromList #[withoutComment text]) of
     (parts, next) ->
-      let
-        trailingBlanks = parts |> V.reverse |> V.takeWhile (\p -> p == "") |> V.len
-        kept = V.take parts (V.len parts - trailingBlanks)
+      let trailingBlanks = parts |> V.reverse |> V.takeWhile (\p -> p == "") |> V.len
+          kept = V.take parts (V.len parts - trailingBlanks)
       in (kept |> foldLines False |> S.trim |> resolvePlain, next - trailingBlanks)
 
 @terminating
@@ -696,8 +670,7 @@ collectBlock : Vector String -> Int -> Int -> Vector String -> (Vector String, I
 collectBlock r parent k acc
   | k >= V.len r = (acc, k)
   | otherwise =
-    let
-      line = lineAt r k
+    let line = lineAt r k
     in if S.trim line == "" or indentOf line > parent
       then collectBlock r parent (k + 1) (V.pushBack acc line)
       else (acc, k)
@@ -711,31 +684,29 @@ unindentBy blockIndent l
 @terminating
 readBlock : Vector String -> Int -> Int -> String -> (Yaml, Int)
 readBlock r i parent header =
-  let
-    folded = S.startsWith ">" header
-    chomp = if S.contains "-" header then 0 - 1 else if S.contains "+" header then 1 else 0
-    explicit = V.find (\d -> S.contains (showInt d) header) (V.range 1 10)
+  let folded = S.startsWith ">" header
+      chomp = if S.contains "-" header then 0 - 1 else if S.contains "+" header then 1 else 0
+      explicit = V.find (\d -> S.contains (showInt d) header) (V.range 1 10)
   in case collectBlock r parent (i + 1) V.empty of
     (raw, next) ->
-      let
-        firstText = V.find (\l -> S.trim l != "") raw
-        blockIndent =
-          case explicit of
-            Just d -> parent + d
-            Nothing ->
-              case firstText of
-                Just l -> indentOf l
-                Nothing -> parent + 1
-        content = V.map (unindentBy blockIndent) raw
-        trailingEmpty = content |> V.reverse |> V.takeWhile (\l -> l == "") |> V.len
-        body = V.take content (V.len content - trailingEmpty)
-        text = if folded then foldBlock body else S.join "\n" (V.toList body)
-        ending =
-          if V.isEmpty body
-            then (if chomp == 1 then S.repeat "\n" trailingEmpty else "")
-            else if chomp == 0 - 1
-              then ""
-              else if chomp == 0 then "\n" else S.repeat "\n" (trailingEmpty + 1)
+      let firstText = V.find (\l -> S.trim l != "") raw
+          blockIndent =
+            case explicit of
+              Just d -> parent + d
+              Nothing ->
+                case firstText of
+                  Just l -> indentOf l
+                  Nothing -> parent + 1
+          content = V.map (unindentBy blockIndent) raw
+          trailingEmpty = content |> V.reverse |> V.takeWhile (\l -> l == "") |> V.len
+          body = V.take content (V.len content - trailingEmpty)
+          text = if folded then foldBlock body else S.join "\n" (V.toList body)
+          ending =
+            if V.isEmpty body
+              then (if chomp == 1 then S.repeat "\n" trailingEmpty else "")
+              else if chomp == 0 - 1
+                then ""
+                else if chomp == 0 then "\n" else S.repeat "\n" (trailingEmpty + 1)
       in (Yaml.Str (text ++ ending), next)
 
 @terminating
@@ -746,15 +717,14 @@ foldBlockFrom lines k acc previousPlain started pending =
     Just line ->
       if line == ""
         then foldBlockFrom lines (k + 1) acc previousPlain started (pending + 1)
-        else let
-          plain = not (S.startsWith " " line) and not (S.startsWith "\t" line)
-          sep =
-            if not started
-              then S.repeat "\n" pending
-              else if pending > 0
-                then S.repeat "\n" (if previousPlain and plain then pending else pending + 1)
-                else if previousPlain and plain then " " else "\n"
-        in foldBlockFrom lines (k + 1) (acc ++ sep ++ line) plain True 0
+        else let plain = not (S.startsWith " " line) and not (S.startsWith "\t" line)
+                 sep =
+                   if not started
+                     then S.repeat "\n" pending
+                     else if pending > 0
+                       then S.repeat "\n" (if previousPlain and plain then pending else pending + 1)
+                       else if previousPlain and plain then " " else "\n"
+             in foldBlockFrom lines (k + 1) (acc ++ sep ++ line) plain True 0
 
 -- A folded block's lines: a break between two lines of text is a space, an
 -- empty line is a newline, and lines more indented keep their breaks.
@@ -775,8 +745,7 @@ plainEnd : String -> Int -> Int -> Int
 plainEnd text n i
   | i >= n = i
   | otherwise =
-    let
-      b = stringSlice text i (i + 1)
+    let b = stringSlice text i (i + 1)
     in if b == "," or b == "]" or b == "}" or (b == ":" and (i + 1 >= n or stringSlice text (i + 1) (i + 2) == " "))
       then i
       else plainEnd text n (i + 1)
@@ -791,8 +760,7 @@ flowNode text at
   | c == "\"" or c == "'" =
     case quotedEnd text start of
       Just close ->
-        let
-          body = stringSlice text (start + 1) close
+        let body = stringSlice text (start + 1) close
         in (Yaml.Str (if c == "\"" then decodeDouble body else decodeSingle body), close + 1)
       Nothing -> (Yaml.Str (S.drop text start), n)
   | otherwise =
@@ -819,8 +787,7 @@ flowLoop text n close pairs i items
   | otherwise =
     case flowNode text j of
       (key, afterKey) ->
-        let
-          k = skip0 text afterKey
+        let k = skip0 text afterKey
         in if k < n and stringSlice text k (k + 1) == ":"
           then case flowNode text (k + 1) of
             (value, afterValue) ->
@@ -881,8 +848,7 @@ readFlow : Vector String -> Int -> Int -> (Yaml, Int)
 readFlow r i at =
   case gatherFlow r (i + 1) (S.drop (lineAt r i) at) of
     (text, next) ->
-      let
-        bare = withoutComment text
+      let bare = withoutComment text
       in if opens bare > shuts bare then (Yaml.BadValue, next) else (fst (flowNode text 0), next)
 
 -- --- block collections --------------------------------------------------------------------
@@ -909,22 +875,19 @@ isDash content = S.startsWith "- " content or content == "-"
 @terminating
 readNode : Vector String -> Int -> Int -> (Yaml, Int)
 readNode r i least =
-  let
-    j = skipBlank r i
+  let j = skipBlank r i
   in if j >= V.len r or isEnd (lineAt r j)
     then (Yaml.Null, j)
-    else let
-      line = lineAt r j
-      column = indentOf line
-    in if column < least
-      then (Yaml.Null, j)
-      else let
-        content = contentOf line
-      in if isDash content
-        then readSeq r j column
-        else if content |> keyColon |> isNothingInt |> not
-          then readMap r j column
-          else readInline r j column (column - 1) content
+    else let line = lineAt r j
+             column = indentOf line
+         in if column < least
+           then (Yaml.Null, j)
+           else let content = contentOf line
+                in if isDash content
+                  then readSeq r j column
+                  else if content |> keyColon |> isNothingInt |> not
+                    then readMap r j column
+                    else readInline r j column (column - 1) content
 
 isEnd : String -> Bool
 isEnd line = line == "---" or S.startsWith "--- " line or line == "..."
@@ -937,23 +900,20 @@ shifted r i column text = V.set r i (S.repeat " " column ++ text)
 @terminating
 seqLoop : Int -> Int -> Vector Yaml -> Vector String -> (Yaml, Int)
 seqLoop column k items rr =
-  let
-    j = skipBlank rr k
-    line = lineAt rr j
-    content = contentOf line
+  let j = skipBlank rr k
+      line = lineAt rr j
+      content = contentOf line
   in if j >= V.len rr or isEnd line or indentOf line != column or not (isDash content)
     then (Yaml.Seq items, j)
-    else let
-      rest = S.drop content 1
-      restText = S.trimStart rest
-    in if S.trim (withoutComment restText) == ""
-      then case readNode rr (j + 1) (column + 1) of
-        (item, next) -> seqLoop column next (V.pushBack items item) rr
-      else let
-        itemColumn = column + 1 + (stringByteLength rest - stringByteLength restText)
-        r2 = shifted rr j itemColumn restText
-      in case readNode r2 j itemColumn of
-        (item, next) -> seqLoop column next (V.pushBack items item) r2
+    else let rest = S.drop content 1
+             restText = S.trimStart rest
+         in if S.trim (withoutComment restText) == ""
+           then case readNode rr (j + 1) (column + 1) of
+             (item, next) -> seqLoop column next (V.pushBack items item) rr
+           else let itemColumn = column + 1 + (stringByteLength rest - stringByteLength restText)
+                    r2 = shifted rr j itemColumn restText
+                in case readNode r2 j itemColumn of
+                  (item, next) -> seqLoop column next (V.pushBack items item) r2
 
 @terminating
 readSeq : Vector String -> Int -> Int -> (Yaml, Int)
@@ -962,29 +922,26 @@ readSeq r i column = seqLoop column i V.empty r
 @terminating
 mapLoop : Vector String -> Int -> Int -> Vector (Yaml, Yaml) -> (Yaml, Int)
 mapLoop r column k entries =
-  let
-    j = skipBlank r k
-    line = lineAt r j
-    content = contentOf line
+  let j = skipBlank r k
+      line = lineAt r j
+      content = contentOf line
   in if j >= V.len r or isEnd line or indentOf line != column
     then (Yaml.Hash entries, j)
     else case keyColon content of
       Nothing -> (Yaml.Hash entries, j)
       Just colon ->
-        let
-          key = keyValue (S.take content colon)
-          rest = S.drop content (colon + 1)
+        let key = keyValue (S.take content colon)
+            rest = S.drop content (colon + 1)
         in if S.trim (withoutComment rest) == ""
-          then let
-            n = skipBlank r (j + 1)
-            nextLine = lineAt r n
-            sameIndentSeq =
-              n < V.len r and indentOf nextLine == column and isDash (contentOf nextLine)
-          in if sameIndentSeq
-            then case readSeq r n column of
-              (value, next) -> mapLoop r column next (V.pushBack entries (key, value))
-            else case readNode r (j + 1) (column + 1) of
-              (value, next) -> mapLoop r column next (V.pushBack entries (key, value))
+          then let n = skipBlank r (j + 1)
+                   nextLine = lineAt r n
+                   sameIndentSeq =
+                     n < V.len r and indentOf nextLine == column and isDash (contentOf nextLine)
+               in if sameIndentSeq
+                 then case readSeq r n column of
+                   (value, next) -> mapLoop r column next (V.pushBack entries (key, value))
+                 else case readNode r (j + 1) (column + 1) of
+                   (value, next) -> mapLoop r column next (V.pushBack entries (key, value))
           else case readInline r j (column + colon + 1) column rest of
             (value, next) -> mapLoop r column next (V.pushBack entries (key, value))
 
@@ -1001,16 +958,14 @@ dropCr l
 @pub
 parseYaml : String -> Maybe Yaml
 parseYaml text =
-  let
-    r = text |> S.split "\n" |> V.fromList |> V.map dropCr
-    start = skipBlank r 0
-    first = lineAt r start
-    bodyStart = if first == "---" then start + 1 else start
-    r2 = if S.startsWith "--- " first then shifted r start 0 (S.drop first 4) else r
+  let r = text |> S.split "\n" |> V.fromList |> V.map dropCr
+      start = skipBlank r 0
+      first = lineAt r start
+      bodyStart = if first == "---" then start + 1 else start
+      r2 = if S.startsWith "--- " first then shifted r start 0 (S.drop first 4) else r
   in case readNode r2 bodyStart 0 of
     (value, next) ->
       if hasBadValue value
         then Nothing
-        else let
-          after = skipBlank r2 next
-        in if after >= V.len r2 or lineAt r2 after == "..." then Just value else Nothing
+        else let after = skipBlank r2 next
+             in if after >= V.len r2 or lineAt r2 after == "..." then Just value else Nothing

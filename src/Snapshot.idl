@@ -48,15 +48,13 @@ rustLines : String -> Vector String
 rustLines s
   | s == "" = V.empty
   | otherwise =
-    let
-      parts = V.fromList (S.split "\n" s)
-      kept = if S.endsWith "\n" s then V.take parts (V.len parts - 1) else parts
+    let parts = V.fromList (S.split "\n" s)
+        kept = if S.endsWith "\n" s then V.take parts (V.len parts - 1) else parts
     in V.map dropCr kept
 
 isRustWhitespace : Char -> Bool
 isRustWhitespace c =
-  let
-    cp = charCode c
+  let cp = charCode c
   in (cp >= 9 and cp <= 13) or cp == 32 or cp == 133 or cp == 160 or cp == 5760 or (cp >= 8192 and cp <= 8202) or cp == 8232 or cp == 8233 or cp == 8239 or cp == 8287 or cp == 12288
 
 @terminating
@@ -109,8 +107,7 @@ shorter best s =
 @pub
 minIndentation : String -> String
 minIndentation snapshot =
-  let
-    spaces = snapshot |> trimEnd |> rustLines |> V.filter (\l -> l != "") |> V.map leadingSpace
+  let spaces = snapshot |> trimEnd |> rustLines |> V.filter (\l -> l != "") |> V.map leadingSpace
   in case V.foldl shorter Nothing spaces of
     Just s -> s
     Nothing -> ""
@@ -129,8 +126,7 @@ normalizeInline : String -> String
 normalizeInline snapshot
   | countLines (trimEnd snapshot) <= 1 = trimEnd snapshot
   | otherwise =
-    let
-      cut = stringByteLength (minIndentation snapshot)
+    let cut = stringByteLength (minIndentation snapshot)
     in S.join "\n" (V.toList (V.map (dropUpTo cut) (rustLines snapshot)))
 
 -- The text a snapshot is compared by: an inline one's indentation removed,
@@ -138,11 +134,10 @@ normalizeInline snapshot
 @pub
 normalize : Contents -> String
 normalize c =
-  let
-    base =
-      case Contents.kind c of
-        TextKind.Inline -> normalizeInline (Contents.body c)
-        TextKind.File -> Contents.body c
+  let base =
+        case Contents.kind c of
+          TextKind.Inline -> normalizeInline (Contents.body c)
+          TextKind.File -> Contents.body c
   in base |> trimEnd |> S.split "\r\n" |> S.join "\n"
 
 -- The snapshot as insta shows it: normalized.
@@ -164,16 +159,16 @@ legacyFrom lines indentation j acc =
   case V.get lines j of
     Nothing -> Just acc
     Just line ->
-      let
-        prefixBad = stringByteLength line >= indentation and trim (S.take line indentation) != ""
+      let prefixBad = stringByteLength line >= indentation and trim (S.take line indentation) != ""
       in if prefixBad
         then Nothing
         else if stringByteLength line >= indentation
-          then let
-            remainder = S.drop line indentation
-          in if S.startsWith "⋮" remainder
-            then legacyFrom lines indentation (j + 1) (acc ++ S.drop remainder 3 ++ "\n")
-            else if trim remainder == "" then legacyFrom lines indentation (j + 1) acc else Nothing
+          then let remainder = S.drop line indentation
+               in if S.startsWith "⋮" remainder
+                 then legacyFrom lines indentation (j + 1) (acc ++ S.drop remainder 3 ++ "\n")
+                 else if trim remainder == ""
+                   then legacyFrom lines indentation (j + 1) acc
+                   else Nothing
           else legacyFrom lines indentation (j + 1) acc
 
 -- A value written the way old versions of insta wrote inline snapshots:
@@ -183,16 +178,14 @@ legacyInlineNormalize : String -> String
 legacyInlineNormalize frozen
   | frozen |> trimStart |> S.startsWith "⋮" |> not = frozen
   | otherwise =
-    let
-      lines = rustLines frozen
+    let lines = rustLines frozen
     in case V.find (\k -> trimStart (V.getOr "" lines k) != "") (V.range 0 (V.len lines)) of
       Nothing -> ""
       Just k ->
-        let
-          first = V.getOr "" lines k
-          firstTrimmed = trimStart first
-          indentation = stringByteLength first - stringByteLength firstTrimmed
-          start = S.drop firstTrimmed 3 ++ "\n"
+        let first = V.getOr "" lines k
+            firstTrimmed = trimStart first
+            indentation = stringByteLength first - stringByteLength firstTrimmed
+            start = S.drop firstTrimmed 3 ++ "\n"
         in case legacyFrom lines indentation (k + 1) start of
           Just text -> trimEnd text
           Nothing -> ""
@@ -205,17 +198,15 @@ trimLeadingNewlines s
 
 legacyForm : Contents -> String
 legacyForm c =
-  let
-    out = normalize c
-    trimmedNewlines = trimLeadingNewlines out
-    body =
-      if S.startsWith "---\n" trimmedNewlines then S.drop trimmedNewlines 4 else trimmedNewlines
+  let out = normalize c
+      trimmedNewlines = trimLeadingNewlines out
+      body =
+        if S.startsWith "---\n" trimmedNewlines then S.drop trimmedNewlines 4 else trimmedNewlines
   in case Contents.kind c of
     TextKind.Inline ->
-      let
-        normalized = legacyInlineNormalize body
-        singleInMulti =
-          S.contains "\n" (Contents.body c) and countLines (trimEnd (Contents.body c)) <= 1
+      let normalized = legacyInlineNormalize body
+          singleInMulti =
+            S.contains "\n" (Contents.body c) and countLines (trimEnd (Contents.body c)) <= 1
       in if singleInMulti then trimStart normalized else normalized
     TextKind.File -> body
 
@@ -248,13 +239,12 @@ fromInlineLiteral literal
   | countLines (trimEnd literal) <= 1 or needsEscapedFormat literal =
     contents (trimEnd literal) TextKind.Inline
   | otherwise =
-    let
-      lines = rustLines literal
-      first = V.getOr "" lines 0
-      text =
-        if first != ""
-          then S.join "\n" (V.toList lines)
-          else S.join "\n" (V.toList (V.drop lines 1))
+    let lines = rustLines literal
+        first = V.getOr "" lines 0
+        text =
+          if first != ""
+            then S.join "\n" (V.toList lines)
+            else S.join "\n" (V.toList (V.drop lines 1))
     in contents text TextKind.Inline
 
 @terminating
@@ -279,17 +269,16 @@ inlineLine indentation l = "\n" ++ (if l == "" then "" else indentation) ++ l
 @pub
 toInline : String -> Contents -> String
 toInline indentation c =
-  let
-    text = normalize c
-    escaped = needsEscapedFormat text
-    raw = not escaped and (S.contains "\\" text or S.contains "\"" text)
-    delimiter = S.repeat "#" (requiredHashes text)
-    body =
-      if escaped
-        then rustDebug text
-        else if S.contains "\n" text
-          then "\"" ++ S.concatAll (V.toList (V.map (inlineLine indentation) (rustLines text))) ++ "\n" ++ indentation ++ "\""
-          else "\"" ++ text ++ "\""
+  let text = normalize c
+      escaped = needsEscapedFormat text
+      raw = not escaped and (S.contains "\\" text or S.contains "\"" text)
+      delimiter = S.repeat "#" (requiredHashes text)
+      body =
+        if escaped
+          then rustDebug text
+          else if S.contains "\n" text
+            then "\"" ++ S.concatAll (V.toList (V.map (inlineLine indentation) (rustLines text))) ++ "\n" ++ indentation ++ "\""
+            else "\"" ++ text ++ "\""
   in (if raw then "r" else "") ++ delimiter ++ body ++ delimiter
 
 @terminating
@@ -505,12 +494,11 @@ isDotAt base k = stringSlice base k (k + 1) == "."
 @pub
 namesOfPath : String -> (String, String)
 namesOfPath path =
-  let
-    base = V.getOr "" (path |> S.split "/" |> V.fromList |> V.reverse) 0
-    stem =
-      case V.find (isDotAt base) (V.reverse (V.range 1 (stringByteLength base))) of
-        Just dot -> S.take base dot
-        Nothing -> base
+  let base = V.getOr "" (path |> S.split "/" |> V.fromList |> V.reverse) 0
+      stem =
+        case V.find (isDotAt base) (V.reverse (V.range 1 (stringByteLength base))) of
+          Just dot -> S.take base dot
+          Nothing -> base
   in case lastIndexOf "__" stem of
     Just at -> (S.drop stem (at + 2), S.take stem at)
     Nothing -> (stem, "")
@@ -539,9 +527,8 @@ readLegacy : MetaData -> String -> MetaData
 readLegacy m line =
   case S.indexOf ":" line of
     Just at ->
-      let
-        value = trim (S.drop line (at + 1))
-        key = S.toLower (S.take line at)
+      let value = trim (S.drop line (at + 1))
+          key = S.toLower (S.take line at)
       in if key == "expression"
         then { m | expression = Just value }
         else if key == "source" then { m | source = Just value } else m
@@ -558,35 +545,33 @@ isJust m =
 @pub
 parseSnapshot : String -> String -> Result String Snapshot
 parseSnapshot path text =
-  let
-    lines = V.fromList (S.split "\n" text)
-    first = V.getOr "" lines 0
-    names = namesOfPath path
-    made =
-      \m rest -> snapshot (snd names) (Just (fst names)) m (contents (bodyOf rest) TextKind.File)
+  let lines = V.fromList (S.split "\n" text)
+      first = V.getOr "" lines 0
+      names = namesOfPath path
+      made =
+        \m rest -> snapshot (snd names) (Just (fst names)) m (contents (bodyOf rest) TextKind.File)
   in if trimEnd first == "---"
-    then let
-      closing = V.find (\k -> trimEnd (V.getOr "" lines k) == "---") (V.range 1 (V.len lines))
-      headerEnd =
-        case closing of
-          Just k -> k
-          Nothing -> V.len lines
-      header = S.join "\n" (V.toList (V.take lines headerEnd))
-      header2 = if isJust closing then header ++ "\n" else header
-      rest = if isJust closing then V.drop lines (headerEnd + 1) else V.empty
-    in case parseYaml header2 of
-      Just y ->
-        case metadataFromYaml y of
-          Ok m -> Ok (made m rest)
-          Err e -> Err e
-      Nothing -> Err "Failed parsing the YAML from \"${path}\""
-    else let
-      headerEnd =
-        case V.find (\k -> trimEnd (V.getOr "" lines k) == "") (V.range 1 (V.len lines)) of
-          Just k -> k
-          Nothing -> V.len lines
-      m = V.foldl readLegacy noMetadata (V.slice lines 1 headerEnd)
-    in Ok (made m (V.drop lines (headerEnd + 1)))
+    then let closing =
+               V.find (\k -> trimEnd (V.getOr "" lines k) == "---") (V.range 1 (V.len lines))
+             headerEnd =
+               case closing of
+                 Just k -> k
+                 Nothing -> V.len lines
+             header = S.join "\n" (V.toList (V.take lines headerEnd))
+             header2 = if isJust closing then header ++ "\n" else header
+             rest = if isJust closing then V.drop lines (headerEnd + 1) else V.empty
+         in case parseYaml header2 of
+           Just y ->
+             case metadataFromYaml y of
+               Ok m -> Ok (made m rest)
+               Err e -> Err e
+           Nothing -> Err "Failed parsing the YAML from \"${path}\""
+    else let headerEnd =
+               case V.find (\k -> trimEnd (V.getOr "" lines k) == "") (V.range 1 (V.len lines)) of
+                 Just k -> k
+                 Nothing -> V.len lines
+             m = V.foldl readLegacy noMetadata (V.slice lines 1 headerEnd)
+         in Ok (made m (V.drop lines (headerEnd + 1)))
 
 -- Whether `test` matches `reference` exactly, as `INSTA_REQUIRE_FULL_MATCH`
 -- asks: the same text, and for a file snapshot the same metadata too, but for
@@ -594,8 +579,7 @@ parseSnapshot path text =
 @pub
 snapshotsMatchFully : Snapshot -> Snapshot -> Bool
 snapshotsMatchFully reference test =
-  let
-    same = matchesLatest (Snapshot.text reference) (Snapshot.text test)
+  let same = matchesLatest (Snapshot.text reference) (Snapshot.text test)
   in case Contents.kind (Snapshot.text reference) of
     TextKind.File ->
       same and metaEq (forPersistence (Snapshot.metadata reference)) (forPersistence (Snapshot.metadata test))

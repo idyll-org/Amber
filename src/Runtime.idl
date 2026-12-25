@@ -111,7 +111,7 @@ readConfig : String -> Maybe String -> Yaml ! {Fs, Process}
 readConfig workspace found =
   case found of
     Just f ->
-      case readToString (onDisk (joinPath workspace f)) of
+      case f |> joinPath workspace |> onDisk |> readToString of
         Ok text ->
           case parseYaml text of
             Just y -> y
@@ -125,7 +125,7 @@ firstExisting workspace candidates =
   case candidates of
     Nil -> Nothing
     f :: rest ->
-      if exists (onDisk (joinPath workspace f)) then Just f else firstExisting workspace rest
+      if f |> joinPath workspace |> onDisk |> exists then Just f else firstExisting workspace rest
 
 isEnvOne : String -> Bool ! Process
 isEnvOne name =
@@ -437,7 +437,7 @@ styled s code text
 
 writeSnapshot : String -> String -> Result String () ! {Fs, Process}
 writeSnapshot path text =
-  let made = createDirAll (onDisk (parentOf path)) in writeString (onDisk path) text
+  let made = path |> parentOf |> onDisk |> createDirAll in writeString (onDisk path) text
 
 literalBlocks : () -> Bool ! Process
 literalBlocks u = isEnvOne "INSTA_YAML_BLOCK_STYLE"
@@ -525,7 +525,7 @@ report s c old n file =
         withSourceExists sourceExists (withWidth (Settings.width s) (withColors (Settings.colors s) (withShowInfo True (withTitle (Just "Snapshot Summary") (withSnapshotFile file (withLine (Settings.sLine s) (printer (Settings.workspace s) old n)))))))
   in case ToolConfig.cfgOutput c of
     OutputBehavior.Summary -> putStr (printedText p)
-    OutputBehavior.Diff -> putStr (printedText (withShowDiff True p))
+    OutputBehavior.Diff -> p |> withShowDiff True |> printedText |> putStr
     _ -> ()
 
 hint : Settings -> String -> String

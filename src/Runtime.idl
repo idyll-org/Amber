@@ -348,10 +348,10 @@ withReviewHint v s = { s | reviewHint = v }
 withStopHint : String -> Settings -> Settings
 withStopHint v s = { s | stopHint = v }
 
--- Where `path` is on disk. A program runs in a temporary directory, so a
--- relative path (the default workspace `.` among them) is taken from `$PWD`,
--- the directory the program or `idyll test` was started in, as it was in the
--- working directory the original ran in. Messages keep the path as given.
+-- Where `path` is on disk. A relative path (the default workspace `.` among
+-- them) is taken from `$PWD`, the directory the program or `idyll test` was
+-- started in, as the original takes it from its working directory. Messages
+-- keep the path as given.
 @pub
 onDisk : String -> String ! Process
 onDisk path

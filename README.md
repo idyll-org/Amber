@@ -100,17 +100,17 @@ Rust gives insta a test's name, file and line; Idyll does not. So:
     directory (`withSnapshotPath`, `snapshots` by default);
   - `withModulePath`, prepended to file names;
   - `withSnapshotSuffix`, `withDescription` and `withInfo` (a `Yaml` value);
-  - `withOmitExpression`, `withAssertionLine`, `withSettingsColors`,
-    `withSettingsWidth`, `withWorkspace`, `withReviewHint` and `withStopHint`.
+  - `withInputFile`, `withOmitExpression`, `withAssertionLine`,
+    `withSettingsColors`, `withSettingsWidth`, `withWorkspace`,
+    `withReviewHint` and `withStopHint`.
 
 `assertInlineSnapshot value reference` compares against a literal in the test.
 When the value differs, it prints the new value as an Idyll string literal to
-paste in.
+paste in. `assertInlineSnapshotWith` takes settings too.
 
 ### Where the files go
 
-An Idyll program, `idyll test` included, runs in a temporary directory. So a
-relative path (the default workspace `.`, or a relative
+A relative path (the default workspace `.`, or a relative
 `INSTA_WORKSPACE_ROOT`) is taken from `$PWD`, the directory the tests were
 started in: under `idyll test` in the package root, `snapshots/report.snap`
 is the package's own `snapshots/report.snap`. What is printed keeps the path

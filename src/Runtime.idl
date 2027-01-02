@@ -7,6 +7,7 @@
 -- Copyright Armin Ronacher and the insta contributors, and the Idyll port's
 -- authors. Licensed under Apache-2.0: see LICENSE and COPYRIGHT.
 
+use Std.Char as C
 use Std.Collections.Vector as V
 use Std.Collections.Vector (Vector)
 use Std.String as S
@@ -414,7 +415,7 @@ pendingPath workspace path =
       if dir == ""
         then path
         else let relative =
-                   if workspace == "." then path else S.drop path (stringByteLength workspace + 1)
+                   if workspace == "." then path else S.drop path (S.byteLength workspace + 1)
              in joinPath dir relative
     Nothing -> path
 
@@ -428,7 +429,7 @@ newPath path
 say : ToolConfig -> String -> () ! Console
 say c line
   | ToolConfig.cfgOutput c == OutputBehavior.Quiet = ()
-  | otherwise = putStr (line ++ "\n")
+  | otherwise = print (line ++ "\n")
 
 styled : Settings -> String -> String -> String
 styled s code text
@@ -484,11 +485,11 @@ update s c file n =
 hexFrom : Int -> String -> String
 hexFrom m acc
   | m == 0 = acc
-  | otherwise = hexFrom (m / 16) (stringSlice "0123456789ABCDEF" (m % 16) (m % 16 + 1) ++ acc)
+  | otherwise = hexFrom (m / 16) (S.slice "0123456789ABCDEF" (m % 16) (m % 16 + 1) ++ acc)
 
 -- `n` as 8 hex digits.
 hex8 : Int -> String
-hex8 n = let h = hexFrom n "" in S.repeat "0" (8 - stringByteLength h) ++ h
+hex8 n = let h = hexFrom n "" in S.repeat "0" (8 - S.byteLength h) ++ h
 
 literalChar : Char -> String
 literalChar c
@@ -501,13 +502,13 @@ literalChar c
   | cp < 32 or cp == 127 = "\\U${hex8 cp}"
   | otherwise = charText c
   where
-    cp = charCode c
+    cp = C.code c
 
 -- `text` as an Idyll string literal, for pasting into a test.
 @pub
 idyllLiteral : String -> String
 idyllLiteral text =
-  "\"" ++ S.concatAll (V.toList (V.map literalChar (V.fromArray (stringToChars text)))) ++ "\""
+  "\"" ++ S.concatAll (V.toList (V.map literalChar (V.fromArray (S.toCharArray text)))) ++ "\""
 
 report
    : Settings
@@ -524,8 +525,8 @@ report s c old n file =
       p =
         withSourceExists sourceExists (withWidth (Settings.width s) (withColors (Settings.colors s) (withShowInfo True (withTitle (Just "Snapshot Summary") (withSnapshotFile file (withLine (Settings.sLine s) (printer (Settings.workspace s) old n)))))))
   in case ToolConfig.cfgOutput c of
-    OutputBehavior.Summary -> putStr (printedText p)
-    OutputBehavior.Diff -> p |> withShowDiff True |> printedText |> putStr
+    OutputBehavior.Summary -> print (printedText p)
+    OutputBehavior.Diff -> p |> withShowDiff True |> printedText |> print
     _ -> ()
 
 hint : Settings -> String -> String
@@ -538,10 +539,10 @@ finish s c name behavior =
   let quiet = ToolConfig.cfgOutput c == OutputBehavior.Quiet
       reviewed =
         if behavior == UpdateBehavior.NewFile and not quiet
-          then putStr (hint s (Settings.reviewHint s) ++ "\n")
+          then print (hint s (Settings.reviewHint s) ++ "\n")
           else ()
   in if behavior != UpdateBehavior.InPlace and not (ToolConfig.cfgForcePass c)
-    then let stopped = if not quiet then putStr (hint s (Settings.stopHint s) ++ "\n") else ()
+    then let stopped = if not quiet then print (hint s (Settings.stopHint s) ++ "\n") else ()
              label =
                case name of
                  Just n -> n
@@ -574,13 +575,13 @@ readOld s file
   | exists (onDisk file) =
     case readToString (onDisk file) of
       Ok text ->
-        let warned = if isLegacySnapshot text then putStr (legacyWarning file) else ()
+        let warned = if isLegacySnapshot text then print (legacyWarning file) else ()
         in case parseSnapshot file text of
           Ok o -> Just o
           Err e ->
             let warning = if Settings.colors s then "\x1B[33m\x1B[1mwarning\x1B[0m" else "warning"
                 failed = "Failed to parse snapshot file; a new snapshot will be generated"
-                said = putStr ("${warning}: ${failed}: ${file}\n  Error: ${e}\n")
+                said = print ("${warning}: ${failed}: ${file}\n  Error: ${e}\n")
             in Nothing
       Err _ -> Nothing
   | otherwise = Nothing
@@ -663,7 +664,7 @@ acceptEntries dir entries count =
     entry :: rest ->
       let path = joinPath dir entry
       in if S.endsWith ".snap.new" entry
-        then let moved = rename (onDisk path) (onDisk (S.take path (stringByteLength path - 4)))
+        then let moved = rename (onDisk path) (onDisk (S.take path (S.byteLength path - 4)))
              in acceptEntries dir rest (count + 1)
         else if not (S.contains "." entry)
           then acceptEntries dir rest (count + acceptPending path)

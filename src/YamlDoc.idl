@@ -6,6 +6,8 @@
 -- yaml-rust contributors, and the Idyll port's authors. Licensed under
 -- Apache-2.0: see LICENSE and COPYRIGHT.
 
+use Std.Char as C
+use Std.Collections.Array as Array
 use Std.Collections.Vector as V
 use Std.Collections.Vector (Vector)
 use Std.String as S
@@ -82,7 +84,7 @@ isNull y = y == Yaml.Null
 
 -- The byte at `i` of `s`, as a number.
 byteAt : String -> Int -> Int
-byteAt s i = stringByteAt s i
+byteAt s i = S.byteOrStop s i
 
 isDigit : Int -> Bool
 isDigit b = b >= 48 and b <= 57
@@ -90,18 +92,18 @@ isDigit b = b >= 48 and b <= 57
 @terminating
 digitsFrom : String -> Int -> Int
 digitsFrom s i
-  | i < stringByteLength s and isDigit (byteAt s i) = digitsFrom s (i + 1)
+  | i < S.byteLength s and isDigit (byteAt s i) = digitsFrom s (i + 1)
   | otherwise = i
 
 signEnd : String -> Int -> Int
 signEnd s i
-  | i < stringByteLength s and (byteAt s i == 43 or byteAt s i == 45) = i + 1
+  | i < S.byteLength s and (byteAt s i == 43 or byteAt s i == 45) = i + 1
   | otherwise = i
 
 @terminating
 skipZeros : String -> Int -> Int
 skipZeros s i
-  | i < stringByteLength s - 1 and byteAt s i == 48 = skipZeros s (i + 1)
+  | i < S.byteLength s - 1 and byteAt s i == 48 = skipZeros s (i + 1)
   | otherwise = i
 
 -- Whether Rust's `str::parse::<i64>` accepts `s`: a sign, then digits, in
@@ -111,14 +113,14 @@ parsesAsInt : String -> Bool
 parsesAsInt s =
   let start = signEnd s 0
       stop = digitsFrom s start
-  in stop == stringByteLength s and stop > start and fitsInt64 s start
+  in stop == S.byteLength s and stop > start and fitsInt64 s start
 
 fitsInt64 : String -> Int -> Bool
 fitsInt64 s start =
   let negative = byteAt s 0 == 45
       body = S.drop s (skipZeros s start)
       limit = if negative then "9223372036854775808" else "9223372036854775807"
-  in stringByteLength body < 19 or (stringByteLength body == 19 and S.lessOrEqual body limit)
+  in S.byteLength body < 19 or (S.byteLength body == 19 and S.lessOrEqual body limit)
 
 -- Whether Rust's `str::parse::<f64>` accepts `s`.
 @pub
@@ -128,7 +130,7 @@ parsesAsFloat s =
       rest = S.toLower (S.drop s start)
   in if rest == "inf" or rest == "infinity" or rest == "nan"
     then True
-    else let n = stringByteLength s
+    else let n = S.byteLength s
              intEnd = digitsFrom s start
              fracEnd =
                if intEnd < n and byteAt s intEnd == 46 then digitsFrom s (intEnd + 1) else intEnd
@@ -148,7 +150,7 @@ parsesAsFloat s =
 -- --- writing -------------------------------------------------------------------------------
 
 hexDigit : Int -> String
-hexDigit n = stringSlice "0123456789abcdef" n (n + 1)
+hexDigit n = S.slice "0123456789abcdef" n (n + 1)
 
 byteEscape : Int -> Maybe String
 byteEscape b
@@ -166,28 +168,27 @@ byteEscape b
 @terminating
 escapeFrom : String -> Int -> Int -> Int -> Vector String -> String
 escapeFrom v n i from acc
-  | i >= n = S.concatAll (V.toList (V.pushBack acc (stringSlice v from n)))
+  | i >= n = S.concatAll (V.toList (V.pushBack acc (S.slice v from n)))
   | otherwise =
     case byteEscape (byteAt v i) of
-      Just e ->
-        escapeFrom v n (i + 1) (i + 1) (V.pushBack (V.pushBack acc (stringSlice v from i)) e)
+      Just e -> escapeFrom v n (i + 1) (i + 1) (V.pushBack (V.pushBack acc (S.slice v from i)) e)
       Nothing -> escapeFrom v n (i + 1) from acc
 
 -- `v` in double quotes, escaped as the emitter escapes it.
 escapeString : String -> String
-escapeString v = "\"" ++ escapeFrom v (stringByteLength v) 0 0 V.empty ++ "\""
+escapeString v = "\"" ++ escapeFrom v (S.byteLength v) 0 0 V.empty ++ "\""
 
 startsWithAny : String -> String -> Bool
-startsWithAny chars s = stringByteLength s > 0 and S.contains (stringSlice s 0 1) chars
+startsWithAny chars s = S.byteLength s > 0 and S.contains (S.slice s 0 1) chars
 
 -- A character as a string.
 @pub(pkg)
 charText : Char -> String
-charText c = charsToString (arrayFromList (c :: Nil))
+charText c = S.fromCharArray (Array.fromList (c :: Nil))
 
 specialChar : Char -> Bool
 specialChar c =
-  let cp = charCode c
+  let cp = C.code c
   in S.contains (charText c) ":{}[],#`\"'\\" or cp <= 6 or cp == 9 or cp == 10 or cp == 13 or (cp >= 14 and cp <= 26) or (cp >= 28 and cp <= 31)
 
 keywords : Vector String
@@ -224,7 +225,7 @@ elemString s xs = V.any (\x -> x == s) xs
 @pub
 needsQuotes : String -> Bool
 needsQuotes s =
-  s == "" or S.startsWith " " s or S.endsWith " " s or startsWithAny "&*?|-<>=!%@" s or V.any specialChar (V.fromArray (stringToChars s)) or elemString s keywords or S.startsWith "." s or S.startsWith "0x" s or parsesAsInt s or parsesAsFloat s
+  s == "" or S.startsWith " " s or S.endsWith " " s or startsWithAny "&*?|-<>=!%@" s or V.any specialChar (V.fromArray (S.toCharArray s)) or elemString s keywords or S.startsWith "." s or S.startsWith "0x" s or parsesAsInt s or parsesAsFloat s
 
 indent : Int -> String
 indent level
@@ -294,7 +295,7 @@ emitValue lit inline level v =
 literalBlock : Int -> String -> String
 literalBlock level text =
   let body = trimTrailingNewlines text
-      trailing = stringByteLength text - stringByteLength body
+      trailing = S.byteLength text - S.byteLength body
       chomp = if trailing == 0 then " |-\n" else if trailing == 1 then " |\n" else " |+\n"
       pad = S.repeat " " (if (level + 1) * 2 > 2 then (level + 1) * 2 else 2)
       lines =
@@ -310,7 +311,7 @@ literalBlock level text =
 @terminating
 trimTrailingNewlines : String -> String
 trimTrailingNewlines s
-  | S.endsWith "\n" s = trimTrailingNewlines (S.take s (stringByteLength s - 1))
+  | S.endsWith "\n" s = trimTrailingNewlines (S.take s (S.byteLength s - 1))
   | otherwise = s
 
 -- The emitter's text for `doc`, with the newline insta adds; `literal` is
@@ -390,7 +391,7 @@ minInt = 0 - 9223372036854775807 - 1
 @terminating
 radixFrom : Int -> String -> Int -> Int -> Maybe Int
 radixFrom radix body i acc
-  | i >= stringByteLength body = Just acc
+  | i >= S.byteLength body = Just acc
   | otherwise =
     let d = digitValue (byteAt body i)
     in if d >= radix
@@ -424,7 +425,7 @@ lineAt r i = V.getOr "" r i
 @terminating
 spacesFrom : String -> Int -> Int
 spacesFrom line i
-  | i < stringByteLength line and byteAt line i == 32 = spacesFrom line (i + 1)
+  | i < S.byteLength line and byteAt line i == 32 = spacesFrom line (i + 1)
   | otherwise = i
 
 indentOf : String -> Int
@@ -452,7 +453,7 @@ commentFrom text n i
 
 -- `text` without a comment: `#` after a space, or at the start.
 withoutComment : String -> String
-withoutComment text = commentFrom text (stringByteLength text) 0
+withoutComment text = commentFrom text (S.byteLength text) 0
 
 trimSpaces : String -> String
 trimSpaces s = S.trim s
@@ -491,7 +492,7 @@ keyColon content
   | S.startsWith "- " content or content == "-" or S.startsWith "#" content = Nothing
   | otherwise = plainColon content n 0
   where
-    n = stringByteLength content
+    n = S.byteLength content
 
 isNothingInt : Maybe Int -> Bool
 isNothingInt m =
@@ -517,12 +518,12 @@ quotedFrom text n q i
 -- this line.
 @terminating
 quotedEnd : String -> Int -> Maybe Int
-quotedEnd text from = quotedFrom text (stringByteLength text) (byteAt text from) (from + 1)
+quotedEnd text from = quotedFrom text (S.byteLength text) (byteAt text from) (from + 1)
 
 keyValue : String -> Yaml
 keyValue text
-  | S.startsWith "\"" t = Yaml.Str (decodeDouble (S.take (S.drop t 1) (stringByteLength t - 2)))
-  | S.startsWith "'" t = Yaml.Str (decodeSingle (S.take (S.drop t 1) (stringByteLength t - 2)))
+  | S.startsWith "\"" t = Yaml.Str (decodeDouble (S.take (S.drop t 1) (S.byteLength t - 2)))
+  | S.startsWith "'" t = Yaml.Str (decodeSingle (S.take (S.drop t 1) (S.byteLength t - 2)))
   | otherwise = resolvePlain t
   where
     t = trimSpaces text
@@ -563,14 +564,14 @@ codedLength c
 @terminating
 decodeFrom : String -> Int -> Int -> Int -> Vector String -> String
 decodeFrom body n i from acc
-  | i >= n = S.concatAll (V.toList (V.pushBack acc (stringSlice body from n)))
+  | i >= n = S.concatAll (V.toList (V.pushBack acc (S.slice body from n)))
   | byteAt body i != 92 = decodeFrom body n (i + 1) from acc
   | otherwise =
-    let before = V.pushBack acc (stringSlice body from i)
-        c = if i + 1 < n then stringSlice body (i + 1) (i + 2) else ""
+    let before = V.pushBack acc (S.slice body from i)
+        c = if i + 1 < n then S.slice body (i + 1) (i + 2) else ""
         len = codedLength c
     in if len > 0
-      then decodeFrom body n (i + 2 + len) (i + 2 + len) (V.pushBack before (charText (charFromCode (hexValue (stringSlice body (i + 2) (i + 2 + len))))))
+      then decodeFrom body n (i + 2 + len) (i + 2 + len) (V.pushBack before (charText (C.fromCode (hexValue (S.slice body (i + 2) (i + 2 + len))))))
       else case simpleEscape c of
         Just out -> decodeFrom body n (i + 2) (i + 2) (V.pushBack before out)
         Nothing -> decodeFrom body n (i + 2) (i + 2) (V.pushBack before c)
@@ -578,7 +579,7 @@ decodeFrom body n i from acc
 -- The escapes of a double-quoted scalar, its line breaks already folded.
 @terminating
 decodeDouble : String -> String
-decodeDouble body = decodeFrom body (stringByteLength body) 0 0 V.empty
+decodeDouble body = decodeFrom body (S.byteLength body) 0 0 V.empty
 
 decodeSingle : String -> String
 decodeSingle body = S.join "'" (S.split "''" body)
@@ -601,7 +602,7 @@ foldFrom double lines count k acc pendingBreaks
                  if k == 0
                    then line
                    else if double and S.endsWith "\\" acc and not (S.endsWith "\\\\" acc)
-                     then S.take acc (stringByteLength acc - 1) ++ line
+                     then S.take acc (S.byteLength acc - 1) ++ line
                      else if pendingBreaks > 0
                        then acc ++ S.repeat "\n" pendingBreaks ++ line
                        else acc ++ " " ++ line
@@ -631,10 +632,10 @@ gatherQuoted r double k acc
 readQuoted : Vector String -> Int -> Int -> (String, String, Int)
 readQuoted r i at =
   let first = lineAt r i
-      double = stringSlice first at (at + 1) == "\""
+      double = S.slice first at (at + 1) == "\""
   in case quotedEnd first at of
     Just close ->
-      let body = stringSlice first (at + 1) close
+      let body = S.slice first (at + 1) close
       in (if double then decodeDouble body else decodeSingle body, S.drop first (close + 1), i + 1)
     Nothing ->
       case gatherQuoted r double (i + 1) (V.fromList #[S.drop first (at + 1)]) of
@@ -677,7 +678,7 @@ collectBlock r parent k acc
 
 unindentBy : Int -> String -> String
 unindentBy blockIndent l
-  | stringByteLength l <= blockIndent and indentOf l >= stringByteLength l = ""
+  | S.byteLength l <= blockIndent and indentOf l >= S.byteLength l = ""
   | otherwise = S.drop l blockIndent
 
 -- A block scalar whose header is `header`, on line `i`, inside `parent`.
@@ -745,8 +746,8 @@ plainEnd : String -> Int -> Int -> Int
 plainEnd text n i
   | i >= n = i
   | otherwise =
-    let b = stringSlice text i (i + 1)
-    in if b == "," or b == "]" or b == "}" or (b == ":" and (i + 1 >= n or stringSlice text (i + 1) (i + 2) == " "))
+    let b = S.slice text i (i + 1)
+    in if b == "," or b == "]" or b == "}" or (b == ":" and (i + 1 >= n or S.slice text (i + 1) (i + 2) == " "))
       then i
       else plainEnd text n (i + 1)
 
@@ -760,15 +761,15 @@ flowNode text at
   | c == "\"" or c == "'" =
     case quotedEnd text start of
       Just close ->
-        let body = stringSlice text (start + 1) close
+        let body = S.slice text (start + 1) close
         in (Yaml.Str (if c == "\"" then decodeDouble body else decodeSingle body), close + 1)
       Nothing -> (Yaml.Str (S.drop text start), n)
   | otherwise =
-    let stop = plainEnd text n start in (resolvePlain (S.trim (stringSlice text start stop)), stop)
+    let stop = plainEnd text n start in (resolvePlain (S.trim (S.slice text start stop)), stop)
   where
-    n = stringByteLength text
+    n = S.byteLength text
     start = skipFlowSpace text n at
-    c = if start < n then stringSlice text start (start + 1) else ""
+    c = if start < n then S.slice text start (start + 1) else ""
 
 isSeparator : String -> Int -> Bool
 isSeparator text i = byteAt text i == 32 or byteAt text i == 10 or byteAt text i == 44
@@ -783,12 +784,12 @@ skipSeparators text n i
 flowLoop : String -> Int -> String -> Bool -> Int -> Vector (Yaml, Maybe Yaml) -> (Yaml, Int)
 flowLoop text n close pairs i items
   | j >= n = (finish pairs items, n)
-  | stringSlice text j (j + 1) == close = (finish pairs items, j + 1)
+  | S.slice text j (j + 1) == close = (finish pairs items, j + 1)
   | otherwise =
     case flowNode text j of
       (key, afterKey) ->
         let k = skip0 text afterKey
-        in if k < n and stringSlice text k (k + 1) == ":"
+        in if k < n and S.slice text k (k + 1) == ":"
           then case flowNode text (k + 1) of
             (value, afterValue) ->
               flowLoop text n close pairs afterValue (V.pushBack items (key, Just value))
@@ -798,12 +799,12 @@ flowLoop text n close pairs i items
 
 @terminating
 flowItems : String -> Int -> String -> Bool -> (Yaml, Int)
-flowItems text at close pairs = flowLoop text (stringByteLength text) close pairs at V.empty
+flowItems text at close pairs = flowLoop text (S.byteLength text) close pairs at V.empty
 
 @terminating
 skip0 : String -> Int -> Int
 skip0 text i
-  | i < stringByteLength text and byteAt text i == 32 = skip0 text (i + 1)
+  | i < S.byteLength text and byteAt text i == 32 = skip0 text (i + 1)
   | otherwise = i
 
 pairEntry : (Yaml, Maybe Yaml) -> (Yaml, Yaml)
@@ -830,10 +831,10 @@ isShut : Char -> Bool
 isShut c = c == ']' or c == '}'
 
 opens : String -> Int
-opens s = s |> stringToChars |> V.fromArray |> V.filter isOpen |> V.len
+opens s = s |> S.toCharArray |> V.fromArray |> V.filter isOpen |> V.len
 
 shuts : String -> Int
-shuts s = s |> stringToChars |> V.fromArray |> V.filter isShut |> V.len
+shuts s = s |> S.toCharArray |> V.fromArray |> V.filter isShut |> V.len
 
 @terminating
 gatherFlow : Vector String -> Int -> String -> (String, Int)
@@ -866,7 +867,7 @@ readInline r i column parent text
   where
     t = withoutComment text
     trimmed = S.trim t
-    shift = stringByteLength t - stringByteLength (S.trimStart t)
+    shift = S.byteLength t - S.byteLength (S.trimStart t)
 
 isDash : String -> Bool
 isDash content = S.startsWith "- " content or content == "-"
@@ -910,7 +911,7 @@ seqLoop column k items rr =
          in if S.trim (withoutComment restText) == ""
            then case readNode rr (j + 1) (column + 1) of
              (item, next) -> seqLoop column next (V.pushBack items item) rr
-           else let itemColumn = column + 1 + (stringByteLength rest - stringByteLength restText)
+           else let itemColumn = column + 1 + (S.byteLength rest - S.byteLength restText)
                     r2 = shifted rr j itemColumn restText
                 in case readNode r2 j itemColumn of
                   (item, next) -> seqLoop column next (V.pushBack items item) r2
@@ -951,7 +952,7 @@ readMap r i column = mapLoop r column i V.empty
 
 dropCr : String -> String
 dropCr l
-  | S.endsWith "\r" l = S.take l (stringByteLength l - 1)
+  | S.endsWith "\r" l = S.take l (S.byteLength l - 1)
   | otherwise = l
 
 -- The one document in `text`, or `Nothing` if there is not exactly one.

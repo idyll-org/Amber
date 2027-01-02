@@ -5,6 +5,8 @@
 -- Copyright Armin Ronacher and the insta contributors, and the Idyll port's
 -- authors. Licensed under Apache-2.0: see LICENSE and COPYRIGHT.
 
+use Std.Char as C
+use Std.Collections.Array as Array
 use Std.Collections.Vector as V
 use Std.Collections.Vector (Vector)
 use Std.String as S
@@ -74,7 +76,7 @@ paint colors style text
     in color ++ attrs ++ text ++ "\x1B[0m"
 
 charCount : String -> Int
-charCount s = arrayLen (stringToChars s)
+charCount s = Array.length (S.toCharArray s)
 
 -- `text` right-aligned in `width` characters.
 padLeft : Int -> String -> String
@@ -182,7 +184,7 @@ joinPath base rest
 stripBase : String -> String -> Maybe String
 stripBase base path
   | path == base = Just ""
-  | S.startsWith prefix path = Just (S.drop path (stringByteLength prefix))
+  | S.startsWith prefix path = Just (S.drop path (S.byteLength prefix))
   | otherwise = Nothing
   where
     prefix = if S.endsWith "/" base then base else base ++ "/"
@@ -308,7 +310,7 @@ trailingNewline s
   | otherwise = ""
 
 codeAt : Array Char -> Int -> Int
-codeAt cs k = charCode (arrayGetOr ' ' cs k)
+codeAt cs k = C.code (Array.getOr ' ' cs k)
 
 @terminating
 newlinesFrom : Array Char -> Int -> Int -> Bool -> Bool -> Bool -> (Bool, Bool, Bool)
@@ -324,7 +326,7 @@ newlinesFrom cs n k cr crlf lf
 -- Which kinds of line ending `s` has: lone CR, CRLF, lone LF. A CR counts as
 -- lone when it is followed by anything but LF, or ends the text.
 detectNewlines : String -> (Bool, Bool, Bool)
-detectNewlines s = let cs = stringToChars s in newlinesFrom cs (arrayLen cs) 0 False False False
+detectNewlines s = let cs = S.toCharArray s in newlinesFrom cs (Array.length cs) 0 False False False
 
 countTrue : Bool -> Int
 countTrue b

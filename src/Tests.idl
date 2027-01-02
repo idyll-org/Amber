@@ -6,6 +6,7 @@
 -- `idyll test`): `target/insta-cases/job` there, as the original had it
 -- relative to the working directory.
 
+use Std.Char as C
 use Std.Test (assertEq, failure)
 use Std.Collections.Vector as V
 use Std.Collections.Vector (Vector)
@@ -24,7 +25,7 @@ use Amber.Runtime.*
 numFrom : String -> Int -> Int -> Int -> Int -> Int
 numFrom src i n k acc
   | k >= n = acc
-  | otherwise = numFrom src i n (k + 1) (acc * 64 + (stringByteAt src (i + k) - 48))
+  | otherwise = numFrom src i n (k + 1) (acc * 64 + (S.byteOrStop src (i + k) - 48))
 
 -- A base-64 number of `n` digits at `i`, and where the next field starts.
 num : String -> Int -> Int -> (Int, Int)
@@ -32,7 +33,7 @@ num src i n = (numFrom src i n 0 0, i + n)
 
 -- A string, its length first, and where the next field starts.
 str : String -> Int -> (String, Int)
-str src i = let len = fst (num src i 3) in (stringSlice src (i + 3) (i + 3 + len), i + 3 + len)
+str src i = let len = fst (num src i 3) in (S.slice src (i + 3) (i + 3 + len), i + 3 + len)
 
 flag : String -> Int -> (Bool, Int)
 flag src i = case num src i 1 of (n, next) -> (n == 1, next)
@@ -42,8 +43,8 @@ flag src i = case num src i 1 of (n, next) -> (n == 1, next)
 @terminating
 decimalFrom : String -> Int -> Int -> Int
 decimalFrom body k acc
-  | k >= stringByteLength body = acc
-  | otherwise = decimalFrom body (k + 1) (acc * 10 - (stringByteAt body k - 48))
+  | k >= S.byteLength body = acc
+  | otherwise = decimalFrom body (k + 1) (acc * 10 - (S.byteOrStop body k - 48))
 
 decimal : String -> Int
 decimal s =
@@ -100,7 +101,7 @@ readYaml src i =
 hexFrom : Int -> String -> String
 hexFrom m acc
   | m == 0 = acc
-  | otherwise = hexFrom (m / 16) (stringSlice "0123456789abcdef" (m % 16) (m % 16 + 1) ++ acc)
+  | otherwise = hexFrom (m / 16) (S.slice "0123456789abcdef" (m % 16) (m % 16 + 1) ++ acc)
 
 hex : Int -> String
 hex n
@@ -118,11 +119,11 @@ debugChar c
   | cp < 32 or (cp >= 127 and cp < 160) = "\\u{${hex cp}}"
   | otherwise = charText c
   where
-    cp = charCode c
+    cp = C.code c
 
 debugString : String -> String
 debugString s =
-  "\"" ++ (s |> stringToChars |> V.fromArray |> V.map debugChar |> V.toList |> S.concatAll) ++ "\""
+  "\"" ++ (s |> S.toCharArray |> V.fromArray |> V.map debugChar |> V.toList |> S.concatAll) ++ "\""
 
 debugMaybe : Maybe String -> String
 debugMaybe m =
@@ -377,7 +378,7 @@ check
   -> Vector (Int, Vector String, Vector String)
   -> (Int, Vector (Int, Vector String, Vector String)) ! {Fs, Process, Console}
 check src i n bad
-  | i >= stringByteLength src = (n, bad)
+  | i >= S.byteLength src = (n, bad)
   | otherwise =
     case runCase src i of
       (want, got, next) ->

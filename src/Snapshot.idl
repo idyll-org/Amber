@@ -4,6 +4,8 @@
 -- Copyright Armin Ronacher and the insta contributors, and the Idyll port's
 -- authors. Licensed under Apache-2.0: see LICENSE and COPYRIGHT.
 
+use Std.Char as C
+use Std.Collections.Array as Array
 use Std.Collections.Vector as V
 use Std.Collections.Vector (Vector)
 use Std.String as S
@@ -38,7 +40,7 @@ contentsKind c = Contents.kind c
 
 dropCr : String -> String
 dropCr l
-  | S.endsWith "\r" l = S.take l (stringByteLength l - 1)
+  | S.endsWith "\r" l = S.take l (S.byteLength l - 1)
   | otherwise = l
 
 -- Rust's `str::lines`: split at `\n`, a `\r` before one dropped, and no empty
@@ -54,37 +56,38 @@ rustLines s
 
 isRustWhitespace : Char -> Bool
 isRustWhitespace c =
-  let cp = charCode c
+  let cp = C.code c
   in (cp >= 9 and cp <= 13) or cp == 32 or cp == 133 or cp == 160 or cp == 5760 or (cp >= 8192 and cp <= 8202) or cp == 8232 or cp == 8233 or cp == 8239 or cp == 8287 or cp == 12288
 
 @terminating
 trimEndAt : Array Char -> Int -> Int
 trimEndAt cs n
-  | n > 0 and isRustWhitespace (arrayGetOr ' ' cs (n - 1)) = trimEndAt cs (n - 1)
+  | n > 0 and isRustWhitespace (Array.getOr ' ' cs (n - 1)) = trimEndAt cs (n - 1)
   | otherwise = n
 
 @terminating
 trimStartAt : Array Char -> Int -> Int
 trimStartAt cs n
-  | n < arrayLen cs and isRustWhitespace (arrayGetOr ' ' cs n) = trimStartAt cs (n + 1)
+  | n < Array.length cs and isRustWhitespace (Array.getOr ' ' cs n) = trimStartAt cs (n + 1)
   | otherwise = n
 
 -- Rust's `trim_end`, `trim_start` and `trim`, on Unicode whitespace.
 @pub
 trimEnd : String -> String
-trimEnd s = let cs = stringToChars s in charsToString (arraySlice cs 0 (trimEndAt cs (arrayLen cs)))
+trimEnd s =
+  let cs = S.toCharArray s in S.fromCharArray (Array.slice cs 0 (trimEndAt cs (Array.length cs)))
 
 @pub
 trimStart : String -> String
 trimStart s =
-  let cs = stringToChars s in charsToString (arraySlice cs (trimStartAt cs 0) (arrayLen cs))
+  let cs = S.toCharArray s in S.fromCharArray (Array.slice cs (trimStartAt cs 0) (Array.length cs))
 
 @pub
 trim : String -> String
 trim s = trimStart (trimEnd s)
 
 isBlankByte : String -> Int -> Bool
-isBlankByte line i = let b = stringByteAt line i in b == 32 or b == 9
+isBlankByte line i = let b = S.byteOrStop line i in b == 32 or b == 9
 
 @terminating
 blankFrom : String -> Int -> Int -> Int
@@ -94,12 +97,12 @@ blankFrom line n i
 
 -- Horizontal whitespace at the start of `line`.
 leadingSpace : String -> String
-leadingSpace line = S.take line (blankFrom line (stringByteLength line) 0)
+leadingSpace line = S.take line (blankFrom line (S.byteLength line) 0)
 
 shorter : Maybe String -> String -> Maybe String
 shorter best s =
   case best of
-    Just b -> if stringByteLength s < stringByteLength b then Just s else best
+    Just b -> if S.byteLength s < S.byteLength b then Just s else best
     Nothing -> Just s
 
 -- The least indentation of the non-empty lines, the first found of the
@@ -117,7 +120,7 @@ countLines s = V.len (rustLines s)
 
 dropUpTo : Int -> String -> String
 dropUpTo cut l
-  | stringByteLength l >= cut = S.drop l cut
+  | S.byteLength l >= cut = S.drop l cut
   | otherwise = ""
 
 -- An inline snapshot's text with its common indentation taken off.
@@ -126,7 +129,7 @@ normalizeInline : String -> String
 normalizeInline snapshot
   | countLines (trimEnd snapshot) <= 1 = trimEnd snapshot
   | otherwise =
-    let cut = stringByteLength (minIndentation snapshot)
+    let cut = S.byteLength (minIndentation snapshot)
     in S.join "\n" (V.toList (V.map (dropUpTo cut) (rustLines snapshot)))
 
 -- The text a snapshot is compared by: an inline one's indentation removed,
@@ -159,10 +162,10 @@ legacyFrom lines indentation j acc =
   case V.get lines j of
     Nothing -> Just acc
     Just line ->
-      let prefixBad = stringByteLength line >= indentation and trim (S.take line indentation) != ""
+      let prefixBad = S.byteLength line >= indentation and trim (S.take line indentation) != ""
       in if prefixBad
         then Nothing
-        else if stringByteLength line >= indentation
+        else if S.byteLength line >= indentation
           then let remainder = S.drop line indentation
                in if S.startsWith "⋮" remainder
                  then legacyFrom lines indentation (j + 1) (acc ++ S.drop remainder 3 ++ "\n")
@@ -184,7 +187,7 @@ legacyInlineNormalize frozen
       Just k ->
         let first = V.getOr "" lines k
             firstTrimmed = trimStart first
-            indentation = stringByteLength first - stringByteLength firstTrimmed
+            indentation = S.byteLength first - S.byteLength firstTrimmed
             start = S.drop firstTrimmed 3 ++ "\n"
         in case legacyFrom lines indentation (k + 1) start of
           Just text -> trimEnd text
@@ -221,15 +224,15 @@ matches : Contents -> Contents -> Bool
 matches a b = matchesLatest a b or matchesLegacy a b
 
 isControl : Char -> Bool
-isControl c = let cp = charCode c in cp < 32 or (cp >= 127 and cp < 160)
+isControl c = let cp = C.code c in cp < 32 or (cp >= 127 and cp < 160)
 
 mustEscape : Char -> Bool
-mustEscape c = isControl c and charCode c != 10 and charCode c != 9 and charCode c != 27
+mustEscape c = isControl c and C.code c != 10 and C.code c != 9 and C.code c != 27
 
 -- Whether the text has control characters an inline literal must escape.
 @pub
 needsEscapedFormat : String -> Bool
-needsEscapedFormat text = text |> stringToChars |> V.fromArray |> V.any mustEscape
+needsEscapedFormat text = text |> S.toCharArray |> V.fromArray |> V.any mustEscape
 
 -- An inline snapshot's text as the literal in the test holds it: one line as
 -- it is, and several with the first, empty, line dropped.
@@ -250,11 +253,11 @@ fromInlineLiteral literal
 @terminating
 hashesFrom : String -> Int -> Int -> Int
 hashesFrom p n i
-  | i < n and stringByteAt p i == 35 = hashesFrom p n (i + 1)
+  | i < n and S.byteOrStop p i == 35 = hashesFrom p n (i + 1)
   | otherwise = i
 
 moreHashes : Int -> String -> Int
-moreHashes best p = let h = hashesFrom p (stringByteLength p) 0 + 1 in if h > best then h else best
+moreHashes best p = let h = hashesFrom p (S.byteLength p) 0 + 1 in if h > best then h else best
 
 -- How many `#`s a Rust raw string of `text` needs.
 @pub
@@ -285,7 +288,7 @@ toInline indentation c =
 hexFrom : Int -> String -> String
 hexFrom m acc
   | m == 0 = acc
-  | otherwise = hexFrom (m / 16) (stringSlice "0123456789abcdef" (m % 16) (m % 16 + 1) ++ acc)
+  | otherwise = hexFrom (m / 16) (S.slice "0123456789abcdef" (m % 16) (m % 16 + 1) ++ acc)
 
 hex : Int -> String
 hex n
@@ -303,13 +306,13 @@ debugChar c
   | isControl c = "\\u{${hex cp}}"
   | otherwise = charText c
   where
-    cp = charCode c
+    cp = C.code c
 
 -- `text` as Rust's `{:?}` writes a string, for the characters an escaped
 -- inline snapshot can hold.
 rustDebug : String -> String
 rustDebug text =
-  "\"" ++ S.concatAll (V.toList (V.map debugChar (V.fromArray (stringToChars text)))) ++ "\""
+  "\"" ++ S.concatAll (V.toList (V.map debugChar (V.fromArray (S.toCharArray text)))) ++ "\""
 
 -- --- metadata ------------------------------------------------------------------------------
 
@@ -487,7 +490,7 @@ serialize literal s m =
   toYamlWith literal (metadataYaml m) ++ "---\n" ++ contentsText (Snapshot.text s) ++ "\n"
 
 isDotAt : String -> Int -> Bool
-isDotAt base k = stringSlice base k (k + 1) == "."
+isDotAt base k = S.slice base k (k + 1) == "."
 
 -- A snapshot file's name, as test name and module name: the parts of the
 -- file stem either side of its last `__`.
@@ -496,7 +499,7 @@ namesOfPath : String -> (String, String)
 namesOfPath path =
   let base = V.getOr "" (path |> S.split "/" |> V.fromList |> V.reverse) 0
       stem =
-        case V.find (isDotAt base) (V.reverse (V.range 1 (stringByteLength base))) of
+        case V.find (isDotAt base) (V.reverse (V.range 1 (S.byteLength base))) of
           Just dot -> S.take base dot
           Nothing -> base
   in case lastIndexOf "__" stem of

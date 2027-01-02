@@ -6,11 +6,11 @@ version = 1
 [[package]]
 name = "Diff"
 source = "git+https://github.com/idyll-org/Diff?branch=main"
-rev = "052e9207e65e8f8b27b6401fb78ad444d09e22b9"
-tree = "0a6c476d8f41f804c08cba9ea5409054f1e424a7"
+rev = "71a7976f6f2a5f95f401ed24cb2a7bdf1ae3ecf7"
+tree = "974e0917845497c7e32da1e51d928cb003456085"
 
 [[package]]
 name = "UnicodeSegmentation"
 source = "git+https://github.com/idyll-org/UnicodeSegmentation?branch=main"
-rev = "f87b2fd13c3f327b831418a74b8f93b36f608dc1"
-tree = "54a60f752d95652e2607a2b0a9cb2431b27da12f"
+rev = "d2c25a2755401b64936e28ac74cc45ef3afd34bb"
+tree = "56c8dcefbd1aa347ba791cd2113492b8d9cc5a2c"

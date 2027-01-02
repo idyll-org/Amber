@@ -428,7 +428,7 @@ newPath path
 say : ToolConfig -> String -> () ! Console
 say c line
   | ToolConfig.cfgOutput c == OutputBehavior.Quiet = ()
-  | otherwise = putStr (line ++ "\n")
+  | otherwise = print (line ++ "\n")
 
 styled : Settings -> String -> String -> String
 styled s code text
@@ -524,8 +524,8 @@ report s c old n file =
       p =
         withSourceExists sourceExists (withWidth (Settings.width s) (withColors (Settings.colors s) (withShowInfo True (withTitle (Just "Snapshot Summary") (withSnapshotFile file (withLine (Settings.sLine s) (printer (Settings.workspace s) old n)))))))
   in case ToolConfig.cfgOutput c of
-    OutputBehavior.Summary -> putStr (printedText p)
-    OutputBehavior.Diff -> p |> withShowDiff True |> printedText |> putStr
+    OutputBehavior.Summary -> print (printedText p)
+    OutputBehavior.Diff -> p |> withShowDiff True |> printedText |> print
     _ -> ()
 
 hint : Settings -> String -> String
@@ -538,10 +538,10 @@ finish s c name behavior =
   let quiet = ToolConfig.cfgOutput c == OutputBehavior.Quiet
       reviewed =
         if behavior == UpdateBehavior.NewFile and not quiet
-          then putStr (hint s (Settings.reviewHint s) ++ "\n")
+          then print (hint s (Settings.reviewHint s) ++ "\n")
           else ()
   in if behavior != UpdateBehavior.InPlace and not (ToolConfig.cfgForcePass c)
-    then let stopped = if not quiet then putStr (hint s (Settings.stopHint s) ++ "\n") else ()
+    then let stopped = if not quiet then print (hint s (Settings.stopHint s) ++ "\n") else ()
              label =
                case name of
                  Just n -> n
@@ -574,13 +574,13 @@ readOld s file
   | exists (onDisk file) =
     case readToString (onDisk file) of
       Ok text ->
-        let warned = if isLegacySnapshot text then putStr (legacyWarning file) else ()
+        let warned = if isLegacySnapshot text then print (legacyWarning file) else ()
         in case parseSnapshot file text of
           Ok o -> Just o
           Err e ->
             let warning = if Settings.colors s then "\x1B[33m\x1B[1mwarning\x1B[0m" else "warning"
                 failed = "Failed to parse snapshot file; a new snapshot will be generated"
-                said = putStr ("${warning}: ${failed}: ${file}\n  Error: ${e}\n")
+                said = print ("${warning}: ${failed}: ${file}\n  Error: ${e}\n")
             in Nothing
       Err _ -> Nothing
   | otherwise = Nothing
